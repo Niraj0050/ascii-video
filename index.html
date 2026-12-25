@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASCII Eyes — Live Character Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-theme="mono">
+  <div class="app">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-glyph" aria-hidden="true">@</span>
+        <div>
+          <h1>ASCII <span class="accent">Studio</span></h1>
+          <p class="subtitle">Real-time video &amp; character inspector</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="pill" id="statsPill">Loading…</span>
+        <span class="pill fps-pill" id="fpsPill">-- FPS</span>
+        <button class="btn icon-btn" id="replayBtn" title="Replay intro animation (R)">
+          ↻ Intro
+        </button>
+        <button class="btn icon-btn" id="theaterBtn" title="Toggle theater / fullscreen (F)">
+          ⛶ Theater
+        </button>
+        <button class="btn icon-btn active" id="panelToggleBtn" title="Toggle controls">
+          ⚙ Controls
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Layout -->
+    <main class="workspace">
+      <!-- ASCII Viewport Stage -->
+      <section class="stage" id="stage">
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="asciiCanvas"></canvas>
+          <div class="scanlines" id="scanlinesOverlay"></div>
+
+          <!-- Empty / File fallback overlay -->
+          <div class="drop-overlay" id="dropOverlay" hidden>
+            <div class="drop-card">
+              <div class="drop-icon">⬇</div>
+              <h2 id="dropTitle">Drop a video or image here</h2>
+              <p id="dropDesc">
+                Runs 100% locally in your browser — your files are never uploaded.
+              </p>
+              <div class="drop-buttons">
+                <button class="btn primary" id="overlayUploadBtn">Choose Video / Image</button>
+                <button class="btn" id="overlayWebcamBtn">Use Webcam</button>
+                <button class="btn" id="overlayDemoBtn">Live Demo</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Character Inspector Tooltip -->
+          <div class="inspector" id="inspector" hidden>
+            <div class="inspector-char" id="inspectorChar">@</div>
+            <div class="inspector-meta">
+              <div><strong id="inspectorName">'@'</strong> <span id="inspectorCode">ASCII 64</span></div>
+              <div id="inspectorPos">row 0, col 0</div>
+              <div id="inspectorLum">lum 0% · ramp 0/0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Floating Zoom + Playback Bar -->
+        <div class="bottom-bar">
+          <div class="bar-group">
+            <button class="btn icon-btn" id="playPauseBtn" title="Play / Pause (Space)">❚❚</button>
+            <input type="range" id="seekBar" min="0" max="100" step="0.1" value="0" aria-label="Seek video" />
+            <span class="time-label" id="timeLabel">0:00 / 0:00</span>
+          </div>
+
+          <div class="bar-divider"></div>
+
+          <div class="bar-group zoom-group" title="Scroll wheel to zoom into characters, drag to pan">
+            <button class="btn icon-btn" id="zoomOutBtn" title="Zoom out (-)">−</button>
+            <input type="range" id="zoomSlider" min="1" max="16" step="0.1" value="1" aria-label="Zoom level" />
+            <button class="btn icon-btn" id="zoomInBtn" title="Zoom in (+)">+</button>
+            <button class="btn mini-btn" id="zoomResetBtn" title="Reset zoom (0)">1.0×</button>
+            <button class="btn mini-btn active" id="gridToggleBtn" title="Toggle cell grid when zoomed (G)">Grid</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Right Control Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="panel-section">
+          <h3>Source</h3>
+          <div class="btn-grid">
+            <button class="btn active" id="srcDemoBtn">Demo</button>
+            <button class="btn" id="srcUploadBtn">Upload</button>
+            <button class="btn" id="srcWebcamBtn">Webcam</button>
+          </div>
+          <input type="file" id="fileInput" accept="video/*,image/*" hidden />
+          <p class="hint">Videos play 100% locally in your browser — nothing is uploaded.</p>
+        </div>
+
+        <div class="panel-section">
+          <h3>Resolution &amp; Character Size</h3>
+          <div class="btn-grid">
+            <button class="btn preset-btn" data-preset="classic">Classic</button>
+            <button class="btn preset-btn active" data-preset="fine">Fine</button>
+            <button class="btn preset-btn" data-preset="ultra">Ultra-Fine</button>
+          </div>
+          <label class="control">
+            <span>Columns <strong id="colsVal">146</strong></span>
+            <input type="range" id="colsSlider" min="40" max="260" step="2" value="146" />
+          </label>
+          <label class="control">
+            <span>Cell Aspect <strong id="aspectVal">1.65</strong></span>
+            <input type="range" id="aspectSlider" min="1.0" max="2.4" step="0.05" value="1.65" />
+          </label>
+        </div>
+
+        <div class="panel-section">
+          <h3>Characters</h3>
+          <label class="control">
+            <span>Character Ramp</span>
+            <select id="rampSelect">
+              <option value="rich" selected>70-char Rich (Detailed)</option>
+              <option value="classic">10-char Classic (. :-=+*#%@)</option>
+              <option value="blocks">Unicode Blocks (░▒▓█)</option>
+              <option value="binary">Binary (01)</option>
+              <option value="custom">Custom…</option>
+            </select>
+          </label>
+          <input
+            type="text"
+            id="customRampInput"
+            class="text-input"
+            value=" .'`^&quot;,:;Il!i&gt;&lt;~+_-?][}{1)(|\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&amp;8%B@$"
+            placeholder="Darkest to brightest characters"
+            hidden
+          />
+          <p class="hint">Auto-sorted by rendered pixel density for smooth gradients.</p>
+        </div>
+
+        <div class="panel-section">
+          <h3>Appearance</h3>
+          <div class="color-swatches">
+            <button class="swatch active" data-color="mono" title="White Mono"><span></span>White</button>
+            <button class="swatch" data-color="green" title="Phosphor Green"><span></span>Green</button>
+            <button class="swatch" data-color="amber" title="Amber CRT"><span></span>Amber</button>
+            <button class="swatch" data-color="cyan" title="Cyan Terminal"><span></span>Cyan</button>
+            <button class="swatch" data-color="rgb" title="Original Video Color"><span></span>Color</button>
+          </div>
+          <label class="control">
+            <span>Contrast <strong id="contrastVal">1.20×</strong></span>
+            <input type="range" id="contrastSlider" min="0.5" max="2.5" step="0.05" value="1.2" />
+          </label>
+          <label class="control">
+            <span>Brightness <strong id="brightnessVal">0</strong></span>
+            <input type="range" id="brightnessSlider" min="-80" max="80" step="2" value="0" />
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="shadingToggle" checked />
+            <span>Brightness shading</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="invertToggle" />
+            <span>Invert light / dark</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="scanlinesToggle" />
+            <span>CRT scanlines</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="glowToggle" />
+            <span>Phosphor glow</span>
+          </label>
+        </div>
+
+        <div class="panel-section">
+          <h3>Playback</h3>
+          <label class="control">
+            <span>Speed <strong id="speedVal">1.0×</strong></span>
+            <input type="range" id="speedSlider" min="0.25" max="2.0" step="0.25" value="1.0" />
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="loopToggle" checked />
+            <span>Loop video</span>
+          </label>
+        </div>
+
+        <div class="panel-section">
+          <h3>Export Current Frame</h3>
+          <div class="btn-grid">
+            <button class="btn" id="copyTextBtn">Copy ASCII</button>
+            <button class="btn" id="downloadTxtBtn">Save .txt</button>
+            <button class="btn primary" id="downloadPngBtn">Save PNG</button>
+          </div>
+          <p class="hint" id="toastMsg" aria-live="polite"></p>
+        </div>
+
+        <div class="panel-section shortcuts">
+          <h3>Shortcuts</h3>
+          <div class="shortcut-list">
+            <span><kbd>Wheel</kbd> Zoom to cursor</span>
+            <span><kbd>Drag</kbd> Pan when zoomed</span>
+            <span><kbd>+</kbd> / <kbd>−</kbd> Zoom in / out</span>
+            <span><kbd>0</kbd> Reset zoom</span>
+            <span><kbd>G</kbd> Cell grid</span>
+            <span><kbd>Space</kbd> Play / pause</span>
+            <span><kbd>R</kbd> Replay intro</span>
+            <span><kbd>F</kbd> Theater mode</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Hidden media elements for pixel sampling -->
+  <video id="sourceVideo" playsinline webkit-playsinline muted loop hidden></video>
+  <img id="sourceImage" alt="" hidden />
+
+  <script src="app.js"></script>
+</body>
+</html>
