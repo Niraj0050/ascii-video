@@ -83,6 +83,8 @@ const state = {
   demoPaused: false,
   webcamStream: null,
   objectUrl: null,
+  currentFileName: "",
+  currentFileType: "",
   // Display geometry (CSS pixels before zoom)
   baseW: 480,
   baseH: 760,
@@ -692,20 +694,32 @@ function startDemo() {
   playPauseBtn.textContent = "❚❚";
 }
 
+function guessVideoMime(filename) {
+  const lower = (filename || "").toLowerCase();
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".ogv") || lower.endsWith(".ogg")) return "video/ogg";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  return "video/mp4";
+}
+
 function loadFile(file) {
   if (!file) return;
   stopWebcam();
-  if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
-  state.objectUrl = URL.createObjectURL(file);
+  const prevUrl = state.objectUrl;
   state.introParticles = null;
   state.idxFrame = null;
+  state.currentFileName = file.name || "file";
+  state.currentFileType = file.type || "";
   setSourceActiveBtn("srcUploadBtn");
   dropOverlay.hidden = true;
 
-  if (file.type.startsWith("image/")) {
+  if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) {
+    state.objectUrl = URL.createObjectURL(file);
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
     state.sourceType = "image";
     state.mediaReady = false;
     sourceVideo.pause();
+    sourceVideo.removeAttribute("src");
     sourceImage.onload = () => {
       state.mediaW = sourceImage.naturalWidth || 800;
       state.mediaH = sourceImage.naturalHeight || 800;
@@ -719,27 +733,39 @@ function loadFile(file) {
       showToast(`Loaded ${file.name}`);
     };
     sourceImage.onerror = () => {
-      showToast("Could not load this image.");
+      showToast(`Could not load ${file.name}.`);
     };
     sourceImage.src = state.objectUrl;
   } else if (
     file.type.startsWith("video/") ||
-    /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name)
+    /\.(mp4|webm|mov|m4v|ogv|mkv|avi)$/i.test(file.name)
   ) {
+    const mime = file.type || guessVideoMime(file.name);
+    state.currentFileType = mime;
+    const blob = file.type ? file : new Blob([file], { type: mime });
+    const newUrl = URL.createObjectURL(blob);
+    state.objectUrl = newUrl;
     state.sourceType = "video";
     state.mediaReady = false;
+
+    sourceVideo.pause();
     sourceVideo.srcObject = null;
     sourceVideo.loop = document.getElementById("loopToggle").checked;
     sourceVideo.playbackRate = parseFloat(document.getElementById("speedSlider").value);
-    sourceVideo.src = state.objectUrl;
-    sourceVideo.load();
-    sourceVideo.play().then(() => {
-      playPauseBtn.textContent = "❚❚";
-    }).catch(() => {
-      playPauseBtn.textContent = "▶";
-      showToast("Click Play (▶) to start video.");
-    });
-    showToast(`Playing ${file.name} locally`);
+    sourceVideo.src = newUrl;
+    if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 500);
+
+    sourceVideo
+      .play()
+      .then(() => {
+        playPauseBtn.textContent = "❚❚";
+      })
+      .catch((err) => {
+        if (err && err.name === "AbortError") return;
+        playPauseBtn.textContent = "▶";
+        showToast("Click Play (▶) to start video.");
+      });
+    showToast(`Loading ${file.name} locally…`);
   } else {
     showToast("Unsupported file type. Try MP4, WebM, MOV, or an image.");
   }
@@ -799,6 +825,12 @@ function onVideoReady() {
 
 sourceVideo.addEventListener("loadedmetadata", onVideoReady);
 sourceVideo.addEventListener("loadeddata", onVideoReady);
+sourceVideo.addEventListener("canplay", () => {
+  if (state.sourceType === "video" && sourceVideo.paused && !state.mediaReady) {
+    sourceVideo.play().catch(() => {});
+  }
+  onVideoReady();
+});
 sourceVideo.addEventListener("play", () => {
   playPauseBtn.textContent = "❚❚";
 });
@@ -806,13 +838,25 @@ sourceVideo.addEventListener("pause", () => {
   playPauseBtn.textContent = "▶";
 });
 
+const MEDIA_ERROR_NAMES = {
+  1: "ABORTED",
+  2: "NETWORK",
+  3: "DECODE",
+  4: "SRC_NOT_SUPPORTED",
+};
+
 sourceVideo.addEventListener("error", () => {
   if (state.sourceType !== "video") return;
+  const err = sourceVideo.error;
+  if (!err || sourceVideo.getAttribute("src") !== state.objectUrl) return;
+  const codeLabel = MEDIA_ERROR_NAMES[err.code] || `CODE_${err.code}`;
+  const detail = err.message ? ` (${err.message})` : "";
   dropTitle.textContent = "Could not play this video";
   dropDesc.textContent =
-    "Try an H.264 MP4 or WebM video (some browsers cannot decode HEVC/MKV), or click Live Demo.";
+    `${state.currentFileName} [${state.currentFileType || "unknown"}] — ${codeLabel}${detail}. ` +
+    "Try an H.264 MP4 or WebM video (Chrome/Edge often cannot decode HEVC/H.265, mp4v, or MKV), or click Live Demo.";
   dropOverlay.hidden = false;
-  statsPill.textContent = "Video error";
+  statsPill.textContent = `Video error (${codeLabel})`;
 });
 
 // Wire Controls

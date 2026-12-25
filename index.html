@@ -218,9 +218,21 @@
     </main>
   </div>
 
-  <!-- Hidden media elements for pixel sampling -->
-  <video id="sourceVideo" playsinline webkit-playsinline muted loop hidden></video>
-  <img id="sourceImage" alt="" hidden />
+  <!-- Off-screen media elements for reliable hardware-decoded pixel sampling -->
+  <video
+    id="sourceVideo"
+    playsinline
+    webkit-playsinline
+    muted
+    loop
+    preload="auto"
+    style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;"
+  ></video>
+  <img
+    id="sourceImage"
+    alt=""
+    style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;"
+  />
 
   <script src="app.js"></script>
 </body>
