@@ -335,13 +335,96 @@ body {
   background: var(--border);
 }
 
-#seekBar {
+.seek-wrap {
+  position: relative;
   flex: 1;
   min-width: 80px;
+  display: flex;
+  align-items: center;
+}
+
+.seek-range-highlight {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.seek-range-highlight[hidden] {
+  display: none;
+}
+
+#seekBar {
+  position: relative;
+  z-index: 1;
+  width: 100%;
 }
 
 #zoomSlider {
   width: 110px;
+}
+
+/* Trim / Time Period Selector */
+.trim-box {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trim-box[hidden] {
+  display: none;
+}
+
+.trim-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.trim-title {
+  font-weight: 600;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.trim-duration {
+  font-family: var(--mono);
+  color: var(--accent);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+.trim-row {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.trim-input {
+  padding: 4px 7px;
+  text-align: center;
+}
+
+.trim-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
 }
 
 .time-label {

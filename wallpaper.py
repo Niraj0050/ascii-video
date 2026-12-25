@@ -136,13 +136,40 @@ def compute_grid(video_path, screen_w, screen_h, cell_w, cell_h, fit_mode):
     return cols, rows, bounds, vw, vh
 
 
-def load_ascii_frames_exact(video_path, cols, rows, bounds, num_chars):
+def parse_time(val):
+    if val is None:
+        return None
+    s = str(val).strip()
+    parts = [float(p) for p in s.split(":")]
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    raise ValueError(f"Invalid time format: {val}")
+
+
+def load_ascii_frames_exact(video_path, cols, rows, bounds, num_chars, start_sec=None, end_sec=None):
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         raise FileNotFoundError(f"Could not open video '{video_path}'")
 
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    start_frame = int(round(start_sec * fps)) if start_sec is not None else 0
+    end_frame = int(round(end_sec * fps)) if end_sec is not None else total_frames
+    start_frame = max(0, start_frame)
+    if end_sec is not None and end_frame <= start_frame:
+        cap.release()
+        raise ValueError(f"--end ({end_sec}s) must be greater than --start ({start_sec}s)")
+
+    if start_frame > 0:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+
     raw_frames = []
-    while True:
+    frame_no = start_frame
+    while frame_no < end_frame:
         ret, frame = cap.read()
         if not ret:
             break
@@ -151,7 +178,10 @@ def load_ascii_frames_exact(video_path, cols, rows, bounds, num_chars):
             gray = gray[bounds[0] : bounds[1], :]
         small = cv2.resize(gray, (cols, rows), interpolation=cv2.INTER_AREA)
         raw_frames.append(small.astype(np.float32))
+        frame_no += 1
     cap.release()
+    if not raw_frames:
+        raise ValueError("No frames found in the selected time range.")
 
     stack = np.stack(raw_frames, axis=0)
     lo, hi = np.percentile(stack, 2), np.percentile(stack, 98)
@@ -329,10 +359,14 @@ def main():
     parser.add_argument("--font-size", type=int, default=7, help="Consolas font size")
     parser.add_argument("--fps", type=int, default=30, help="Frame rate")
     parser.add_argument("--color", default="#e6edf3", help="Hex text color (e.g. #4ade80)")
+    parser.add_argument("--start", default=None, help="Clip start time (seconds or mm:ss)")
+    parser.add_argument("--end", default=None, help="Clip end time (seconds or mm:ss)")
     parser.add_argument("--frame", type=int, default=None, help="Frame index for --static")
     parser.add_argument("--out", default=None, help="Output file path")
     args = parser.parse_args()
 
+    start_sec = parse_time(args.start)
+    end_sec = parse_time(args.end)
     color_rgb = parse_hex_color(args.color)
     screen_w, screen_h = get_screen_size()
     # Keep even dimensions for MP4 encoding
@@ -347,9 +381,10 @@ def main():
     cols, rows, bounds, _, _ = compute_grid(
         args.video, screen_w, screen_h, args.cell_w, args.cell_h, args.fit
     )
-    print(f"Processing '{args.video}' -> ASCII grid {cols}x{rows} ({cols * rows:,} chars) for {screen_w}x{screen_h} ({args.fit})")
+    range_msg = f" [{args.start or '0:00'} -> {args.end or 'end'}]" if (args.start or args.end) else ""
+    print(f"Processing '{args.video}'{range_msg} -> ASCII grid {cols}x{rows} ({cols * rows:,} chars) for {screen_w}x{screen_h} ({args.fit})")
     idx_frames, shade_frames = load_ascii_frames_exact(
-        args.video, cols, rows, bounds, len(sorted_chars)
+        args.video, cols, rows, bounds, len(sorted_chars), start_sec, end_sec
     )
 
     if args.export:

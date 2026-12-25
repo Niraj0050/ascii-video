@@ -72,7 +72,10 @@
         <div class="bottom-bar">
           <div class="bar-group">
             <button class="btn icon-btn" id="playPauseBtn" title="Play / Pause (Space)">❚❚</button>
-            <input type="range" id="seekBar" min="0" max="100" step="0.1" value="0" aria-label="Seek video" />
+            <div class="seek-wrap">
+              <div class="seek-range-highlight" id="seekRangeHighlight" hidden></div>
+              <input type="range" id="seekBar" min="0" max="100" step="0.1" value="0" aria-label="Seek video" />
+            </div>
             <span class="time-label" id="timeLabel">0:00 / 0:00</span>
           </div>
 
@@ -186,6 +189,38 @@
             <input type="checkbox" id="loopToggle" checked />
             <span>Loop video</span>
           </label>
+
+          <!-- Video Time Period Selector (shown when a video is loaded) -->
+          <div class="trim-box" id="trimBox" hidden>
+            <div class="trim-header">
+              <span class="trim-title">Time Period</span>
+              <span class="trim-duration" id="trimDurationLabel">Full</span>
+            </div>
+
+            <div class="trim-row">
+              <label for="trimStartInput">Start</label>
+              <input type="text" id="trimStartInput" class="text-input trim-input" value="0:00" placeholder="0:00" />
+              <button class="btn mini-btn" id="setStartNowBtn" title="Use current playback time as Start">Now</button>
+            </div>
+            <input type="range" id="trimStartSlider" min="0" max="100" step="0.1" value="0" aria-label="Start time" />
+
+            <div class="trim-row">
+              <label for="trimEndInput">End</label>
+              <input type="text" id="trimEndInput" class="text-input trim-input" value="0:00" placeholder="0:00" />
+              <button class="btn mini-btn" id="setEndNowBtn" title="Use current playback time as End">Now</button>
+            </div>
+            <input type="range" id="trimEndSlider" min="0" max="100" step="0.1" value="100" aria-label="End time" />
+
+            <label class="toggle">
+              <input type="checkbox" id="trimLoopToggle" checked />
+              <span>Play only selected range</span>
+            </label>
+
+            <div class="trim-actions">
+              <button class="btn mini-btn" id="trimResetBtn">Reset</button>
+              <button class="btn mini-btn primary" id="recordClipBtn" title="Record Start → End clip as .webm">● Record Clip</button>
+            </div>
+          </div>
         </div>
 
         <div class="panel-section">

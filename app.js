@@ -53,6 +53,15 @@ const gridToggleBtn = document.getElementById("gridToggleBtn");
 const sidebar = document.getElementById("sidebar");
 const panelToggleBtn = document.getElementById("panelToggleBtn");
 const toastMsg = document.getElementById("toastMsg");
+const seekRangeHighlight = document.getElementById("seekRangeHighlight");
+const trimBox = document.getElementById("trimBox");
+const trimDurationLabel = document.getElementById("trimDurationLabel");
+const trimStartInput = document.getElementById("trimStartInput");
+const trimEndInput = document.getElementById("trimEndInput");
+const trimStartSlider = document.getElementById("trimStartSlider");
+const trimEndSlider = document.getElementById("trimEndSlider");
+const trimLoopToggle = document.getElementById("trimLoopToggle");
+const recordClipBtn = document.getElementById("recordClipBtn");
 
 // Offscreen sampler canvas & built-in procedural demo canvas
 const sampleCanvas = document.createElement("canvas");
@@ -85,6 +94,11 @@ const state = {
   objectUrl: null,
   currentFileName: "",
   currentFileType: "",
+  // Video time period (trim) state in seconds
+  trimStart: 0,
+  trimEnd: 0,
+  trimEnabled: true,
+  recordingClip: false,
   // Display geometry (CSS pixels before zoom)
   baseW: 480,
   baseH: 760,
@@ -163,10 +177,66 @@ function showToast(msg) {
 }
 
 function formatTime(sec) {
-  if (!Number.isFinite(sec)) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function parseTime(str) {
+  const s = String(str || "").trim();
+  if (!s) return NaN;
+  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  const parts = s.split(":").map((p) => parseFloat(p));
+  if (parts.some((p) => !Number.isFinite(p) || p < 0)) return NaN;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return NaN;
+}
+
+function updateTrimUI() {
+  const dur = sourceVideo.duration;
+  const isVideo = state.sourceType === "video" && Number.isFinite(dur) && dur > 0;
+  trimBox.hidden = !isVideo;
+  if (!isVideo) {
+    seekRangeHighlight.hidden = true;
+    return;
+  }
+
+  state.trimStart = Math.max(0, Math.min(state.trimStart, Math.max(0, dur - 0.1)));
+  state.trimEnd = Math.max(state.trimStart + 0.1, Math.min(state.trimEnd || dur, dur));
+
+  trimStartSlider.max = String(dur);
+  trimEndSlider.max = String(dur);
+  trimStartSlider.value = String(state.trimStart);
+  trimEndSlider.value = String(state.trimEnd);
+  trimStartInput.value = formatTime(state.trimStart);
+  trimEndInput.value = formatTime(state.trimEnd);
+
+  const clipLen = state.trimEnd - state.trimStart;
+  const isTrimmed = state.trimStart > 0.2 || state.trimEnd < dur - 0.2;
+  trimDurationLabel.textContent = isTrimmed ? `Clip ${formatTime(clipLen)}` : `Full ${formatTime(dur)}`;
+
+  if (state.trimEnabled && isTrimmed) {
+    const leftPct = (state.trimStart / dur) * 100;
+    const widthPct = ((state.trimEnd - state.trimStart) / dur) * 100;
+    seekRangeHighlight.style.left = `${leftPct}%`;
+    seekRangeHighlight.style.width = `${widthPct}%`;
+    seekRangeHighlight.hidden = false;
+  } else {
+    seekRangeHighlight.hidden = true;
+  }
+}
+
+function resetTrimToFull() {
+  const dur = sourceVideo.duration;
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  state.trimStart = 0;
+  state.trimEnd = dur;
+  updateTrimUI();
 }
 
 function computeLayout() {
@@ -646,8 +716,24 @@ function tick(now) {
     }
     renderFrame();
 
-    // Update timeline
+    // Update timeline & enforce selected time period
     if (state.sourceType === "video" && Number.isFinite(sourceVideo.duration) && sourceVideo.duration > 0) {
+      const endLimit = state.trimEnd > 0 ? state.trimEnd : sourceVideo.duration;
+      if (state.recordingClip && sourceVideo.currentTime >= endLimit - 0.05) {
+        state.recordingClip = false;
+        stopRecording();
+        sourceVideo.pause();
+      } else if (state.trimEnabled && sourceVideo.currentTime >= endLimit) {
+        if (document.getElementById("loopToggle").checked) {
+          sourceVideo.currentTime = state.trimStart;
+        } else {
+          sourceVideo.pause();
+          sourceVideo.currentTime = endLimit;
+        }
+      } else if (state.trimEnabled && sourceVideo.currentTime < state.trimStart - 0.25 && !sourceVideo.paused) {
+        sourceVideo.currentTime = state.trimStart;
+      }
+
       seekBar.value = String((sourceVideo.currentTime / sourceVideo.duration) * 100);
       timeLabel.textContent = `${formatTime(sourceVideo.currentTime)} / ${formatTime(
         sourceVideo.duration
@@ -692,6 +778,7 @@ function startDemo() {
   timeLabel.textContent = "DEMO";
   seekBar.value = "0";
   playPauseBtn.textContent = "❚❚";
+  updateTrimUI();
 }
 
 function guessVideoMime(filename) {
@@ -730,6 +817,7 @@ function loadFile(file) {
       timeLabel.textContent = "IMAGE";
       seekBar.value = "0";
       playPauseBtn.textContent = "❚❚";
+      updateTrimUI();
       showToast(`Loaded ${file.name}`);
     };
     sourceImage.onerror = () => {
@@ -790,6 +878,7 @@ async function startWebcam() {
     sourceVideo.srcObject = stream;
     await sourceVideo.play();
     timeLabel.textContent = "LIVE";
+    updateTrimUI();
   } catch (err) {
     showToast("Webcam access denied.");
   }
@@ -815,12 +904,22 @@ function onVideoReady() {
   if (state.sourceType !== "video" && state.sourceType !== "webcam") return;
   state.mediaW = sourceVideo.videoWidth || 640;
   state.mediaH = sourceVideo.videoHeight || 360;
+  const wasReady = state.mediaReady;
   state.mediaReady = true;
   computeLayout();
   if (sampleFrame() && !state.introParticles) {
     buildIntroParticles();
   }
   playPauseBtn.textContent = sourceVideo.paused ? "▶" : "❚❚";
+  if (state.sourceType === "video" && Number.isFinite(sourceVideo.duration) && sourceVideo.duration > 0) {
+    if (!wasReady || state.trimEnd <= 0 || state.trimEnd > sourceVideo.duration) {
+      state.trimStart = 0;
+      state.trimEnd = sourceVideo.duration;
+    }
+    updateTrimUI();
+  } else {
+    updateTrimUI();
+  }
 }
 
 sourceVideo.addEventListener("loadedmetadata", onVideoReady);
@@ -979,11 +1078,70 @@ seekBar.addEventListener("input", () => {
 
 document.getElementById("replayBtn").addEventListener("click", () => {
   if (state.sourceType === "video") {
-    sourceVideo.currentTime = 0;
+    sourceVideo.currentTime = state.trimEnabled ? state.trimStart : 0;
     sourceVideo.play().catch(() => {});
   }
   sampleFrame();
   buildIntroParticles();
+});
+
+// Time period (trim) controls
+trimStartSlider.addEventListener("input", () => {
+  const v = parseFloat(trimStartSlider.value);
+  state.trimStart = Math.min(v, Math.max(0, state.trimEnd - 0.1));
+  if (state.sourceType === "video" && state.trimEnabled) {
+    sourceVideo.currentTime = state.trimStart;
+  }
+  updateTrimUI();
+});
+
+trimEndSlider.addEventListener("input", () => {
+  const v = parseFloat(trimEndSlider.value);
+  state.trimEnd = Math.max(v, state.trimStart + 0.1);
+  updateTrimUI();
+});
+
+trimStartInput.addEventListener("change", () => {
+  const parsed = parseTime(trimStartInput.value);
+  if (Number.isFinite(parsed)) {
+    state.trimStart = parsed;
+    if (state.sourceType === "video" && state.trimEnabled) {
+      sourceVideo.currentTime = state.trimStart;
+    }
+  }
+  updateTrimUI();
+});
+
+trimEndInput.addEventListener("change", () => {
+  const parsed = parseTime(trimEndInput.value);
+  if (Number.isFinite(parsed)) {
+    state.trimEnd = parsed;
+  }
+  updateTrimUI();
+});
+
+document.getElementById("setStartNowBtn").addEventListener("click", () => {
+  if (state.sourceType !== "video") return;
+  state.trimStart = Math.min(sourceVideo.currentTime, Math.max(0, state.trimEnd - 0.1));
+  updateTrimUI();
+  showToast(`Start set to ${formatTime(state.trimStart)}`);
+});
+
+document.getElementById("setEndNowBtn").addEventListener("click", () => {
+  if (state.sourceType !== "video") return;
+  state.trimEnd = Math.max(sourceVideo.currentTime, state.trimStart + 0.1);
+  updateTrimUI();
+  showToast(`End set to ${formatTime(state.trimEnd)}`);
+});
+
+trimLoopToggle.addEventListener("change", (e) => {
+  state.trimEnabled = e.target.checked;
+  updateTrimUI();
+});
+
+document.getElementById("trimResetBtn").addEventListener("click", () => {
+  resetTrimToFull();
+  showToast("Reset to full video length.");
 });
 
 document.getElementById("speedSlider").addEventListener("input", (e) => {
@@ -1136,14 +1294,16 @@ let recordedChunks = [];
 const recordVideoBtn = document.getElementById("recordVideoBtn");
 
 function stopRecording() {
+  state.recordingClip = false;
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
     mediaRecorder.stop();
   }
   recordVideoBtn.classList.remove("active");
   recordVideoBtn.textContent = "● Record Wallpaper Video (.webm)";
+  recordClipBtn.textContent = "● Record Clip";
 }
 
-recordVideoBtn.addEventListener("click", () => {
+function startRecording(autoStopAtTrimEnd = false) {
   if (mediaRecorder && mediaRecorder.state === "recording") {
     stopRecording();
     return;
@@ -1153,6 +1313,11 @@ recordVideoBtn.addEventListener("click", () => {
     return;
   }
   try {
+    if (autoStopAtTrimEnd && state.sourceType === "video") {
+      sourceVideo.currentTime = state.trimStart;
+      sourceVideo.play().catch(() => {});
+      state.recordingClip = true;
+    }
     const stream = canvas.captureStream(30);
     const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
       ? "video/webm;codecs=vp9"
@@ -1175,11 +1340,20 @@ recordVideoBtn.addEventListener("click", () => {
     mediaRecorder.start();
     recordVideoBtn.classList.add("active");
     recordVideoBtn.textContent = "■ Stop & Save Wallpaper (.webm)";
-    showToast("Recording… click Stop to save.");
+    if (autoStopAtTrimEnd) {
+      recordClipBtn.textContent = "■ Stop Clip";
+      showToast(`Recording ${formatTime(state.trimStart)} → ${formatTime(state.trimEnd)}…`);
+    } else {
+      showToast("Recording… click Stop to save.");
+    }
   } catch {
+    state.recordingClip = false;
     showToast("Could not start recording.");
   }
-});
+}
+
+recordVideoBtn.addEventListener("click", () => startRecording(false));
+recordClipBtn.addEventListener("click", () => startRecording(true));
 
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
