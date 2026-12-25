@@ -1086,6 +1086,57 @@ document.getElementById("downloadPngBtn").addEventListener("click", () => {
   showToast("Saved ascii-frame.png.");
 });
 
+// Record live ASCII canvas as a downloadable .webm video (for live wallpapers)
+let mediaRecorder = null;
+let recordedChunks = [];
+const recordVideoBtn = document.getElementById("recordVideoBtn");
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    mediaRecorder.stop();
+  }
+  recordVideoBtn.classList.remove("active");
+  recordVideoBtn.textContent = "● Record Wallpaper Video (.webm)";
+}
+
+recordVideoBtn.addEventListener("click", () => {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    stopRecording();
+    return;
+  }
+  if (!canvas.captureStream || typeof MediaRecorder === "undefined") {
+    showToast("Video recording is not supported in this browser.");
+    return;
+  }
+  try {
+    const stream = canvas.captureStream(30);
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+      ? "video/webm;codecs=vp9"
+      : "video/webm";
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ascii-wallpaper.webm";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast("Saved ascii-wallpaper.webm!");
+    };
+    mediaRecorder.start();
+    recordVideoBtn.classList.add("active");
+    recordVideoBtn.textContent = "■ Stop & Save Wallpaper (.webm)";
+    showToast("Recording… click Stop to save.");
+  } catch {
+    showToast("Could not start recording.");
+  }
+});
+
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" && e.target.type === "text") return;

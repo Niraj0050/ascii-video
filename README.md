@@ -32,6 +32,26 @@ python -m venv .venv
 .\.venv\Scripts\python ascii.py
 ```
 
+## Use as a Windows Wallpaper
+
+Use [wallpaper.py](wallpaper.py) with your local video (e.g. `eyes.mp4`):
+
+```powershell
+# Live animated wallpaper behind your desktop icons (Ctrl+C to stop)
+.\.venv\Scripts\python wallpaper.py
+
+# Export looping MP4 for Lively Wallpaper / Wallpaper Engine / phone
+.\.venv\Scripts\python wallpaper.py --export
+
+# Fill entire screen & tint phosphor green
+.\.venv\Scripts\python wallpaper.py --fit cover --color "#4ade80"
+
+# Set a single ASCII frame as your static Windows wallpaper
+.\.venv\Scripts\python wallpaper.py --static
+```
+
+On the website, you can also click **Record Wallpaper Video (.webm)** to capture any animation directly in your browser.
+
 ## Controls & Shortcuts
 
 | Input | Action |
