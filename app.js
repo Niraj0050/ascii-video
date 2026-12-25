@@ -62,6 +62,7 @@ const zoomResetBtn = document.getElementById("zoomResetBtn");
 const gridToggleBtn = document.getElementById("gridToggleBtn");
 const sidebar = document.getElementById("sidebar");
 const panelToggleBtn = document.getElementById("panelToggleBtn");
+const nextEyeBtn = document.getElementById("nextEyeBtn");
 const toastMsg = document.getElementById("toastMsg");
 const seekRangeHighlight = document.getElementById("seekRangeHighlight");
 const trimBox = document.getElementById("trimBox");
@@ -88,7 +89,8 @@ const state = {
   cellAspect: 1.65,
   rampKey: "rich",
   sortedChars: "",
-  colorMode: "mono",
+  colorMode: "rgb",
+  eyeStyleIdx: 0,
   contrast: 1.2,
   brightness: 0,
   shading: true,
@@ -328,17 +330,454 @@ function applyZoom(newZoom, anchorCssX, anchorCssY) {
   canvas.classList.toggle("zoomed", clamped > 1.02);
 }
 
-// Procedural animated demo scene (requires no video file on Vercel/GitHub)
+// Iconic procedural eye styles — picks a different one on every refresh!
+const EYE_STYLES = [
+  {
+    id: "sharingan",
+    name: "Sharingan (3-Tomoe)",
+    bg: "#090202",
+    wave: "rgba(180, 30, 30, 0.22)",
+    halo: "rgba(255, 45, 45, 0.34)",
+    rim: "#ff5555",
+    sclera: ["#fff4f4", "#d8baba", "#4a1f1f"],
+    drawIris(ctx, ix, iy, t) {
+      const r = 38;
+      const g = ctx.createRadialGradient(ix, iy, 6, ix, iy, r);
+      g.addColorStop(0, "#ff2a2a");
+      g.addColorStop(0.68, "#c80000");
+      g.addColorStop(0.92, "#3a0000");
+      g.addColorStop(1, "#000000");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner rotating ring
+      ctx.strokeStyle = "#120000";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 23, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 3 crisp spinning tomoe commas
+      for (let i = 0; i < 3; i++) {
+        const a = t * 1.15 + (i * Math.PI * 2) / 3;
+        const tx = ix + Math.cos(a) * 23;
+        const ty = iy + Math.sin(a) * 23;
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.fillStyle = "#080000";
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -5.5);
+        ctx.quadraticCurveTo(11, -3, 10, 6.5);
+        ctx.quadraticCurveTo(4, 1, 0, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Center pupil
+      ctx.fillStyle = "#050000";
+      ctx.beginPath();
+      ctx.arc(ix, iy, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Specular glint
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.beginPath();
+      ctx.arc(ix - 11, iy - 12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "mangekyou",
+    name: "Mangekyou",
+    bg: "#090101",
+    wave: "rgba(200, 20, 40, 0.2)",
+    halo: "rgba(255, 30, 50, 0.36)",
+    rim: "#ff4040",
+    sclera: ["#fff2f2", "#ccb0b0", "#421616"],
+    drawIris(ctx, ix, iy, t) {
+      const r = 39;
+      ctx.fillStyle = "#d40000";
+      ctx.beginPath();
+      ctx.arc(ix, iy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#090000";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(ix, iy, r - 1, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Spinning 3-blade pinwheel
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(t * 0.9);
+      ctx.fillStyle = "#050000";
+      for (let i = 0; i < 3; i++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(22, -26, 37, -2);
+        ctx.quadraticCurveTo(18, 8, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Glowing red inner dot
+      ctx.fillStyle = "#ff2a2a";
+      ctx.beginPath();
+      ctx.arc(ix, iy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(ix - 12, iy - 13, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "rinnegan",
+    name: "Rinnegan",
+    bg: "#07040c",
+    wave: "rgba(165, 130, 225, 0.22)",
+    halo: "rgba(190, 150, 255, 0.34)",
+    rim: "#c9a8ff",
+    sclera: ["#d9c9f5", "#b096dc", "#5a4282"],
+    drawIris(ctx, ix, iy, t) {
+      const pulse = Math.sin(t * 2.2) * 1.6;
+      const g = ctx.createRadialGradient(ix, iy, 4, ix, iy, 42);
+      g.addColorStop(0, "#ede4ff");
+      g.addColorStop(0.55, "#b79ce6");
+      g.addColorStop(1, "#6b4f9c");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Concentric hypnotic ripple rings
+      ctx.strokeStyle = "#160a24";
+      ctx.lineWidth = 3.2;
+      for (const rad of [14, 24, 34, 44]) {
+        ctx.beginPath();
+        ctx.arc(ix, iy, rad + pulse * (rad / 34), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#0e0618";
+      ctx.beginPath();
+      ctx.arc(ix, iy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.beginPath();
+      ctx.arc(ix - 9, iy - 10, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "sixeyes",
+    name: "Six Eyes (Infinity)",
+    bg: "#03070e",
+    wave: "rgba(80, 195, 255, 0.22)",
+    halo: "rgba(95, 215, 255, 0.4)",
+    rim: "#a8ecff",
+    sclera: ["#f2fbff", "#c4e0f5", "#2d4f73"],
+    drawIris(ctx, ix, iy, t) {
+      const r = 39;
+      const g = ctx.createRadialGradient(ix, iy, 4, ix, iy, r);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.28, "#8be8ff");
+      g.addColorStop(0.62, "#1fa3ff");
+      g.addColorStop(0.92, "#07346e");
+      g.addColorStop(1, "#031630");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crystalline starburst streaks
+      ctx.strokeStyle = "rgba(220, 250, 255, 0.85)";
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2 + t * 0.28;
+        const inner = i % 2 === 0 ? 11 : 17;
+        ctx.beginPath();
+        ctx.moveTo(ix + Math.cos(a) * inner, iy + Math.sin(a) * inner);
+        ctx.lineTo(ix + Math.cos(a) * 35, iy + Math.sin(a) * 35);
+        ctx.stroke();
+      }
+
+      // Luminous icy ring & dark center
+      ctx.strokeStyle = "#e6fbff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#04224a";
+      ctx.beginPath();
+      ctx.arc(ix, iy, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright star catchlight
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(ix - 12, iy - 12, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ix + 11, iy + 10, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "dragon",
+    name: "Dragon / Kurama Slit",
+    bg: "#0a0401",
+    wave: "rgba(255, 140, 30, 0.22)",
+    halo: "rgba(255, 165, 35, 0.36)",
+    rim: "#ffae36",
+    sclera: ["#ffaa22", "#e85c00", "#591300"],
+    drawIris(ctx, ix, iy, t) {
+      const r = 40;
+      const g = ctx.createRadialGradient(ix, iy, 4, ix, iy, r);
+      g.addColorStop(0, "#fff07c");
+      g.addColorStop(0.55, "#ff7b00");
+      g.addColorStop(0.92, "#9c1900");
+      g.addColorStop(1, "#220300");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Breathing fiery slit pupil
+      const slitW = 7 + Math.sin(t * 2.0) * 2.2;
+      ctx.fillStyle = "#050100";
+      ctx.beginPath();
+      ctx.moveTo(ix, iy - 34);
+      ctx.quadraticCurveTo(ix + slitW * 1.9, iy, ix, iy + 34);
+      ctx.quadraticCurveTo(ix - slitW * 1.9, iy, ix, iy - 34);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hot ember highlight
+      ctx.fillStyle = "rgba(255, 250, 210, 0.9)";
+      ctx.beginPath();
+      ctx.arc(ix - 13, iy - 12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "byakugan",
+    name: "Byakugan",
+    bg: "#06050a",
+    wave: "rgba(215, 210, 240, 0.18)",
+    halo: "rgba(235, 232, 255, 0.34)",
+    rim: "#ece8ff",
+    sclera: ["#ffffff", "#e2dff2", "#6d668a"],
+    drawOuter(ctx, cx, eyeY, rx, t) {
+      // Subtle pulsing chakra veins around sockets
+      ctx.strokeStyle = `rgba(215, 205, 245, ${0.45 + Math.sin(t * 2.4) * 0.18})`;
+      ctx.lineWidth = 2.2;
+      for (const dir of [-1, 1]) {
+        const bx = cx + dir * (rx + 2);
+        ctx.beginPath();
+        ctx.moveTo(bx, eyeY);
+        ctx.lineTo(bx + dir * 24, eyeY - 12);
+        ctx.lineTo(bx + dir * 42, eyeY - 24);
+        ctx.moveTo(bx + dir * 24, eyeY - 12);
+        ctx.lineTo(bx + dir * 44, eyeY + 4);
+        ctx.moveTo(bx, eyeY + 6);
+        ctx.lineTo(bx + dir * 22, eyeY + 22);
+        ctx.stroke();
+      }
+    },
+    drawIris(ctx, ix, iy, t) {
+      const g = ctx.createRadialGradient(ix, iy, 6, ix, iy, 38);
+      g.addColorStop(0, "#fdfcff");
+      g.addColorStop(0.55, "#d8d1ed");
+      g.addColorStop(0.85, "#8f84b0");
+      g.addColorStop(1, "#453d5c");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#4d4368";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 37, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(120, 108, 155, 0.7)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 19 + Math.sin(t * 2.0) * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      ctx.beginPath();
+      ctx.arc(ix - 10, iy - 11, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "cyber",
+    name: "Cyberpunk HUD",
+    bg: "#020608",
+    wave: "rgba(0, 235, 255, 0.2)",
+    halo: "rgba(0, 230, 255, 0.34)",
+    rim: "#38f2ff",
+    sclera: ["#0e2530", "#081720", "#02070a"],
+    drawIris(ctx, ix, iy, t) {
+      // Segmented rotating reticle arcs
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(t * 1.3);
+      ctx.strokeStyle = "#38f2ff";
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 4; i++) {
+        const a0 = i * (Math.PI / 2) + 0.16;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, a0, a0 + Math.PI / 2 - 0.32);
+        ctx.stroke();
+      }
+      ctx.rotate(-t * 2.4);
+      ctx.strokeStyle = "#ffae36";
+      ctx.lineWidth = 2.6;
+      for (let i = 0; i < 3; i++) {
+        const a0 = i * ((Math.PI * 2) / 3) + 0.25;
+        ctx.beginPath();
+        ctx.arc(0, 0, 21, a0, a0 + (Math.PI * 2) / 3 - 0.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Crosshair lines
+      ctx.strokeStyle = "rgba(56, 242, 255, 0.8)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ix - 42, iy);
+      ctx.lineTo(ix - 12, iy);
+      ctx.moveTo(ix + 12, iy);
+      ctx.lineTo(ix + 42, iy);
+      ctx.moveTo(ix, iy - 42);
+      ctx.lineTo(ix, iy - 12);
+      ctx.moveTo(ix, iy + 12);
+      ctx.lineTo(ix, iy + 42);
+      ctx.stroke();
+
+      // Core LED
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(ix, iy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    },
+  },
+  {
+    id: "galaxy",
+    name: "Cosmic Galaxy",
+    bg: "#03020a",
+    wave: "rgba(130, 95, 255, 0.2)",
+    halo: "rgba(145, 90, 255, 0.35)",
+    rim: "#c4b5fd",
+    sclera: ["#1e1538", "#0d091f", "#03020a"],
+    drawIris(ctx, ix, iy, t) {
+      const r = 40;
+      const g = ctx.createRadialGradient(ix, iy, 2, ix, iy, r);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.2, "#a78bfa");
+      g.addColorStop(0.6, "#3b1f7a");
+      g.addColorStop(1, "#050212");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ix, iy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swirling spiral arms
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(t * 0.7);
+      for (let arm = 0; arm < 3; arm++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.strokeStyle = arm % 2 === 0 ? "rgba(196, 181, 253, 0.85)" : "rgba(56, 189, 248, 0.8)";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let k = 0; k < 24; k++) {
+          const ang = k * 0.22;
+          const rad = 4 + k * 1.4;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Twinkling stars
+      ctx.fillStyle = "#ffffff";
+      for (let s = 0; s < 14; s++) {
+        const ang = s * 2.399 + t * 0.15;
+        const rad = 10 + ((s * 17) % 28);
+        const sz = 1.4 + (Math.sin(t * 4 + s) * 0.8 + 0.8);
+        ctx.beginPath();
+        ctx.arc(ix + Math.cos(ang) * rad, iy + Math.sin(ang) * rad, sz, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+  },
+];
+
+function pickInitialEyeStyle() {
+  let prev = -1;
+  try {
+    prev = parseInt(localStorage.getItem("ascii_eye_style") || "-1", 10);
+  } catch {
+    prev = -1;
+  }
+  const choices = EYE_STYLES.map((_, i) => i).filter((i) => i !== prev);
+  const picked = choices[Math.floor(Math.random() * choices.length)] ?? 0;
+  try {
+    localStorage.setItem("ascii_eye_style", String(picked));
+  } catch {
+    /* ignore */
+  }
+  return picked;
+}
+
+function cycleEyeStyle() {
+  state.eyeStyleIdx = (state.eyeStyleIdx + 1) % EYE_STYLES.length;
+  try {
+    localStorage.setItem("ascii_eye_style", String(state.eyeStyleIdx));
+  } catch {
+    /* ignore */
+  }
+  const style = EYE_STYLES[state.eyeStyleIdx];
+  if (state.sourceType !== "demo") {
+    startDemo(false);
+  } else {
+    timeLabel.textContent = style.name;
+    sampleFrame();
+    buildIntroParticles();
+  }
+  showToast(`Eye: ${style.name}`);
+}
+
+// Procedural animated demo scene — cycles through iconic character eyes
 function drawDemoScene(t) {
+  const style = EYE_STYLES[state.eyeStyleIdx % EYE_STYLES.length];
   const w = demoCanvas.width;
   const h = demoCanvas.height;
-  demoCtx.fillStyle = "#040507";
+  demoCtx.fillStyle = style.bg;
   demoCtx.fillRect(0, 0, w, h);
 
   // Soft ambient glowing waves in the background
   for (let i = 0; i < 6; i++) {
     const yBase = h * (0.15 + i * 0.14);
-    demoCtx.strokeStyle = `rgba(90, 120, 150, ${0.14 + 0.04 * i})`;
+    demoCtx.strokeStyle = style.wave;
     demoCtx.lineWidth = 2;
     demoCtx.beginPath();
     for (let x = 0; x <= w; x += 8) {
@@ -359,11 +798,11 @@ function drawDemoScene(t) {
   openAmt = Math.max(0.06, openAmt);
 
   // Gaze gently drifts around (or follows cursor)
-  let gazeX = Math.sin(t * 0.9) * 20;
-  let gazeY = Math.cos(t * 0.65) * 10;
+  let gazeX = Math.sin(t * 0.9) * 18;
+  let gazeY = Math.cos(t * 0.65) * 9;
   if (state.hoverX >= 0 && state.hoverY >= 0 && state.baseW > 0 && state.baseH > 0) {
-    gazeX = ((state.hoverX / state.baseW) - 0.5) * 44;
-    gazeY = ((state.hoverY / state.baseH) - 0.5) * 20;
+    gazeX = (state.hoverX / state.baseW - 0.5) * 40;
+    gazeY = (state.hoverY / state.baseH - 0.5) * 18;
   }
 
   const eyeCenters = [w * 0.32, w * 0.68];
@@ -373,13 +812,17 @@ function drawDemoScene(t) {
 
   for (const cx of eyeCenters) {
     // Soft outer halo
-    const halo = demoCtx.createRadialGradient(cx, eyeY, 20, cx, eyeY, 130);
-    halo.addColorStop(0, "rgba(210, 230, 255, 0.25)");
+    const halo = demoCtx.createRadialGradient(cx, eyeY, 20, cx, eyeY, 134);
+    halo.addColorStop(0, style.halo);
     halo.addColorStop(1, "rgba(0, 0, 0, 0)");
     demoCtx.fillStyle = halo;
     demoCtx.beginPath();
-    demoCtx.arc(cx, eyeY, 130, 0, Math.PI * 2);
+    demoCtx.arc(cx, eyeY, 134, 0, Math.PI * 2);
     demoCtx.fill();
+
+    if (style.drawOuter) {
+      style.drawOuter(demoCtx, cx, eyeY, rx, t);
+    }
 
     // Almond eye outline clip
     demoCtx.save();
@@ -390,64 +833,29 @@ function drawDemoScene(t) {
     demoCtx.closePath();
 
     const sclera = demoCtx.createRadialGradient(cx, eyeY, 8, cx, eyeY, rx);
-    sclera.addColorStop(0, "#f5f8fc");
-    sclera.addColorStop(0.7, "#b8c4d4");
-    sclera.addColorStop(1, "#303a46");
+    sclera.addColorStop(0, style.sclera[0]);
+    sclera.addColorStop(0.7, style.sclera[1]);
+    sclera.addColorStop(1, style.sclera[2]);
     demoCtx.fillStyle = sclera;
     demoCtx.fill();
     demoCtx.clip();
 
-    // Iris
+    // Character-specific animated iris
     const ix = cx + gazeX;
     const iy = eyeY + gazeY;
-    const irisGrad = demoCtx.createRadialGradient(ix, iy, 6, ix, iy, 36);
-    irisGrad.addColorStop(0, "#101820");
-    irisGrad.addColorStop(0.32, "#1f3042");
-    irisGrad.addColorStop(0.55, "#5c8cb8");
-    irisGrad.addColorStop(0.85, "#223448");
-    irisGrad.addColorStop(1, "#090d12");
-    demoCtx.fillStyle = irisGrad;
-    demoCtx.beginPath();
-    demoCtx.arc(ix, iy, 36, 0, Math.PI * 2);
-    demoCtx.fill();
-
-    // Subtle iris radial striations
-    demoCtx.strokeStyle = "rgba(180, 220, 255, 0.35)";
-    demoCtx.lineWidth = 1.2;
-    for (let a = 0; a < 24; a++) {
-      const ang = (a / 24) * Math.PI * 2 + t * 0.12;
-      demoCtx.beginPath();
-      demoCtx.moveTo(ix + Math.cos(ang) * 14, iy + Math.sin(ang) * 14);
-      demoCtx.lineTo(ix + Math.cos(ang) * 33, iy + Math.sin(ang) * 33);
-      demoCtx.stroke();
-    }
-
-    // Pupil
-    demoCtx.fillStyle = "#020304";
-    demoCtx.beginPath();
-    demoCtx.arc(ix, iy, 15, 0, Math.PI * 2);
-    demoCtx.fill();
-
-    // Specular catchlight
-    demoCtx.fillStyle = "#ffffff";
-    demoCtx.beginPath();
-    demoCtx.arc(ix - 10, iy - 11, 7, 0, Math.PI * 2);
-    demoCtx.fill();
-    demoCtx.beginPath();
-    demoCtx.arc(ix + 12, iy + 9, 3, 0, Math.PI * 2);
-    demoCtx.fill();
+    style.drawIris(demoCtx, ix, iy, t);
 
     // Top eyelid shadow
     const lidGrad = demoCtx.createLinearGradient(0, eyeY - ry, 0, eyeY + 12);
-    lidGrad.addColorStop(0, "rgba(0,0,0,0.68)");
+    lidGrad.addColorStop(0, "rgba(0,0,0,0.62)");
     lidGrad.addColorStop(1, "rgba(0,0,0,0)");
     demoCtx.fillStyle = lidGrad;
     demoCtx.fillRect(cx - rx, eyeY - ry * 2, rx * 2, ry * 2 + 12);
     demoCtx.restore();
 
     // Crisp eyelid rim
-    demoCtx.strokeStyle = "#d8e4f0";
-    demoCtx.lineWidth = 2.5;
+    demoCtx.strokeStyle = style.rim;
+    demoCtx.lineWidth = 2.6;
     demoCtx.beginPath();
     demoCtx.moveTo(cx - rx, eyeY);
     demoCtx.quadraticCurveTo(cx, eyeY - ry * 1.9, cx + rx, eyeY);
@@ -947,8 +1355,11 @@ function loadRemoteUrl(rawUrl) {
   }
 }
 
-function startDemo() {
+function startDemo(randomize = false) {
   stopWebcam();
+  if (randomize) {
+    state.eyeStyleIdx = pickInitialEyeStyle();
+  }
   sourceVideo.pause();
   sourceVideo.srcObject = null;
   sourceVideo.removeAttribute("src");
@@ -964,10 +1375,12 @@ function startDemo() {
   computeLayout();
   sampleFrame();
   buildIntroParticles();
-  timeLabel.textContent = "DEMO";
+  const eyeStyle = EYE_STYLES[state.eyeStyleIdx % EYE_STYLES.length];
+  timeLabel.textContent = eyeStyle.name;
   seekBar.value = "0";
   playPauseBtn.textContent = "❚❚";
   updateTrimUI();
+  showToast(`Eye: ${eyeStyle.name}`);
 }
 
 function guessVideoMime(filename) {
@@ -1291,8 +1704,9 @@ convertNowBtn.addEventListener("click", () => {
 });
 
 // Wire Controls
-document.getElementById("srcDemoBtn").addEventListener("click", startDemo);
-document.getElementById("overlayDemoBtn").addEventListener("click", startDemo);
+document.getElementById("srcDemoBtn").addEventListener("click", () => startDemo(true));
+document.getElementById("overlayDemoBtn").addEventListener("click", () => startDemo(true));
+nextEyeBtn.addEventListener("click", cycleEyeStyle);
 urlLoadBtn.addEventListener("click", () => loadRemoteUrl(urlInput.value));
 urlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
@@ -1711,6 +2125,8 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key.toLowerCase() === "g") {
     state.showGrid = !state.showGrid;
     gridToggleBtn.classList.toggle("active", state.showGrid);
+  } else if (e.key.toLowerCase() === "e") {
+    cycleEyeStyle();
   } else if (e.key.toLowerCase() === "r") {
     if (state.sourceType === "video") sourceVideo.currentTime = 0;
     sampleFrame();
@@ -1745,6 +2161,12 @@ async function detectLocalBackend() {
   }
 }
 
+// Sync default color swatch with active colorMode ("rgb" so each character eye pops!)
+document.body.dataset.theme = state.colorMode;
+document.querySelectorAll(".swatch").forEach((s) => {
+  s.classList.toggle("active", s.dataset.color === state.colorMode);
+});
+
 // Boot
 rebuildRamp();
 computeLayout();
@@ -1754,7 +2176,7 @@ detectLocalBackend().finally(() => {
     urlInput.value = initialUrlParam;
     loadRemoteUrl(initialUrlParam);
   } else {
-    startDemo();
+    startDemo(true);
   }
 });
 requestAnimationFrame(tick);
