@@ -108,6 +108,7 @@ const state = {
   isConvertedBlob: false,
   currentMediaUrl: "",
   isRemoteUrl: false,
+  localBackend: false,
   // Video time period (trim) state in seconds
   trimStart: 0,
   trimEnd: 0,
@@ -773,8 +774,8 @@ function setSourceActiveBtn(id) {
   });
 }
 
-function isUnsupportedVideoPlatform(urlStr) {
-  return /(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|facebook\.com|fb\.watch|vimeo\.com)/i.test(
+function isSocialVideoUrl(urlStr) {
+  return /(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|facebook\.com|fb\.watch|vimeo\.com|reddit\.com|dailymotion\.com|streamable\.com)/i.test(
     urlStr
   );
 }
@@ -784,25 +785,97 @@ function isImageUrl(urlStr) {
   return /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(clean);
 }
 
+async function fetchViaLocalBackend(url) {
+  stopWebcam();
+  setSourceActiveBtn("");
+  state.introParticles = null;
+  state.idxFrame = null;
+  state.currentFile = null;
+  state.isConvertedBlob = false;
+  state.isRemoteUrl = false;
+
+  dropTitle.textContent = "Fetching video…";
+  dropDesc.textContent = "Downloading a browser-ready clip locally with yt-dlp (cached in temp folder).";
+  dropDetail.textContent = url;
+  dropDetail.hidden = false;
+  convertPanel.hidden = true;
+  dropOverlay.hidden = false;
+  statsPill.textContent = "Fetching…";
+  urlLoadBtn.disabled = true;
+  urlLoadBtn.textContent = "…";
+
+  try {
+    const res = await fetch(`/api/fetch?url=${encodeURIComponent(url)}`);
+    const data = await res.json();
+    if (!res.ok || !data.videoUrl) {
+      throw new Error(data.error || `Server returned HTTP ${res.status}`);
+    }
+
+    state.sourceType = "video";
+    state.mediaReady = false;
+    state.currentFileName = data.title || data.filename;
+    state.currentFileType = "video/mp4";
+    state.currentMediaUrl = data.videoUrl;
+    state.isRemoteUrl = true; // reuse exact URL matching in error handler
+    state.trimStart = 0;
+    state.trimEnd = 0;
+
+    sourceVideo.pause();
+    sourceVideo.srcObject = null;
+    sourceVideo.removeAttribute("crossorigin");
+    sourceVideo.loop = document.getElementById("loopToggle").checked;
+    sourceVideo.playbackRate = parseFloat(document.getElementById("speedSlider").value);
+    sourceVideo.src = data.videoUrl;
+    dropOverlay.hidden = true;
+    dropDetail.hidden = true;
+
+    sourceVideo
+      .play()
+      .then(() => {
+        playPauseBtn.textContent = "❚❚";
+      })
+      .catch(() => {
+        playPauseBtn.textContent = "▶";
+        showToast("Click Play (▶) to start video.");
+      });
+    showToast(data.title ? `Playing: ${data.title}` : "Playing fetched video!");
+  } catch (err) {
+    dropTitle.textContent = "Could not fetch video";
+    dropDesc.textContent =
+      "Check if the link is public and valid (private/age-restricted videos may require cookies).";
+    dropDetail.textContent = err && err.message ? err.message : String(err);
+    dropDetail.hidden = false;
+    dropOverlay.hidden = false;
+    statsPill.textContent = "Fetch failed";
+  } finally {
+    urlLoadBtn.disabled = false;
+    urlLoadBtn.textContent = "Play";
+  }
+}
+
 function loadRemoteUrl(rawUrl) {
   const url = String(rawUrl || "").trim();
   if (!url) {
-    showToast("Paste a direct video or image URL first.");
+    showToast("Paste a YouTube, Instagram, or video URL first.");
     return;
   }
   if (!/^https?:\/\//i.test(url)) {
     showToast("URL must start with https:// or http://");
     return;
   }
-  if (isUnsupportedVideoPlatform(url)) {
-    dropTitle.textContent = "Direct video link needed";
+  if (isSocialVideoUrl(url)) {
+    if (state.localBackend) {
+      fetchViaLocalBackend(url);
+      return;
+    }
+    dropTitle.textContent = "Local server needed for YouTube / Instagram";
     dropDesc.textContent =
-      "YouTube, Instagram, TikTok, and X block browsers from reading video pixels directly. Paste a direct .mp4 / .webm link (or download the clip and drop it here).";
+      "YouTube and Instagram block static websites (Vercel) from reading video pixels directly. Run `python server.py` on your PC and open http://127.0.0.1:8765 to play YouTube & Instagram links right here!";
     dropDetail.textContent = url;
     dropDetail.hidden = false;
     convertPanel.hidden = true;
     dropOverlay.hidden = false;
-    statsPill.textContent = "Link blocked";
+    statsPill.textContent = "Needs server.py";
     return;
   }
 
@@ -1653,14 +1726,35 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("resize", computeLayout);
 
+async function detectLocalBackend() {
+  if (!/^https?:$/i.test(window.location.protocol)) return;
+  try {
+    const res = await fetch("/api/status", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok && data.ytdlp) {
+      state.localBackend = true;
+      urlInput.placeholder = "Paste YouTube, Instagram, or .mp4 link…";
+      const hint = document.getElementById("sourceHint");
+      if (hint) {
+        hint.textContent = "Local server active: YouTube, Instagram, X & direct links ready!";
+      }
+    }
+  } catch {
+    /* Static hosting (e.g. Vercel) — no local backend */
+  }
+}
+
 // Boot
 rebuildRamp();
 computeLayout();
-const initialUrlParam = new URLSearchParams(window.location.search).get("url");
-if (initialUrlParam) {
-  urlInput.value = initialUrlParam;
-  loadRemoteUrl(initialUrlParam);
-} else {
-  startDemo();
-}
+detectLocalBackend().finally(() => {
+  const initialUrlParam = new URLSearchParams(window.location.search).get("url");
+  if (initialUrlParam) {
+    urlInput.value = initialUrlParam;
+    loadRemoteUrl(initialUrlParam);
+  } else {
+    startDemo();
+  }
+});
 requestAnimationFrame(tick);

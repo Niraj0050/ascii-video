@@ -14,13 +14,14 @@ Convert videos, images, and your webcam into sharp, real-time ASCII art — both
 
 You can deploy straight to **Vercel** or **GitHub Pages** — no video file is required. Users can watch the built-in live Demo, enable their webcam, or drop any local video/image right into the browser.
 
-To run locally:
+To run locally **with YouTube, Instagram, X & Reddit link support**:
 
 ```powershell
-python -m http.server 8765
+.\.venv\Scripts\pip install yt-dlp
+.\.venv\Scripts\python server.py
 ```
 
-Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+Then open [http://127.0.0.1:8765](http://127.0.0.1:8765) and paste any YouTube, Instagram Reel, or direct video link in the **Source** URL box. (Downloaded clips are cached in your OS temp folder — never in this repo.)
 
 ## Run the Python App
 
