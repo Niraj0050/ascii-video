@@ -121,8 +121,19 @@
             <button class="btn" id="srcUploadBtn">Upload</button>
             <button class="btn" id="srcWebcamBtn">Webcam</button>
           </div>
+          <div class="url-row">
+            <input
+              type="url"
+              id="urlInput"
+              class="text-input"
+              placeholder="Paste direct .mp4 / .webm / image URL…"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="btn mini-btn primary" id="urlLoadBtn">Play</button>
+          </div>
           <input type="file" id="fileInput" accept="video/*,image/*" hidden />
-          <p class="hint">Videos play 100% locally in your browser — nothing is uploaded.</p>
+          <p class="hint">Local files stay in your browser. Online links need direct CORS-enabled URLs.</p>
         </div>
 
         <div class="panel-section">

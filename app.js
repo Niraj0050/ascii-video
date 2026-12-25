@@ -42,6 +42,8 @@ const convertNowBtn = document.getElementById("convertNowBtn");
 const convertProgressWrap = document.getElementById("convertProgressWrap");
 const convertProgressBar = document.getElementById("convertProgressBar");
 const convertStatus = document.getElementById("convertStatus");
+const urlInput = document.getElementById("urlInput");
+const urlLoadBtn = document.getElementById("urlLoadBtn");
 
 const inspector = document.getElementById("inspector");
 const inspectorChar = document.getElementById("inspectorChar");
@@ -104,6 +106,8 @@ const state = {
   currentFileName: "",
   currentFileType: "",
   isConvertedBlob: false,
+  currentMediaUrl: "",
+  isRemoteUrl: false,
   // Video time period (trim) state in seconds
   trimStart: 0,
   trimEnd: 0,
@@ -465,12 +469,13 @@ function sampleFrame() {
   }
 
   const { cols, rows } = state;
+  let pixels;
   try {
     sampleCtx.drawImage(src, 0, 0, cols, rows);
+    pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
   } catch {
     return false;
   }
-  const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
 
   const total = cols * rows;
   if (!state.idxFrame || state.idxFrame.length !== total) {
@@ -768,6 +773,107 @@ function setSourceActiveBtn(id) {
   });
 }
 
+function isUnsupportedVideoPlatform(urlStr) {
+  return /(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|facebook\.com|fb\.watch|vimeo\.com)/i.test(
+    urlStr
+  );
+}
+
+function isImageUrl(urlStr) {
+  const clean = urlStr.split("?")[0].split("#")[0];
+  return /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(clean);
+}
+
+function loadRemoteUrl(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (!url) {
+    showToast("Paste a direct video or image URL first.");
+    return;
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    showToast("URL must start with https:// or http://");
+    return;
+  }
+  if (isUnsupportedVideoPlatform(url)) {
+    dropTitle.textContent = "Direct video link needed";
+    dropDesc.textContent =
+      "YouTube, Instagram, TikTok, and X block browsers from reading video pixels directly. Paste a direct .mp4 / .webm link (or download the clip and drop it here).";
+    dropDetail.textContent = url;
+    dropDetail.hidden = false;
+    convertPanel.hidden = true;
+    dropOverlay.hidden = false;
+    statsPill.textContent = "Link blocked";
+    return;
+  }
+
+  stopWebcam();
+  setSourceActiveBtn("");
+  state.introParticles = null;
+  state.idxFrame = null;
+  state.currentFile = null;
+  state.currentFileName = url;
+  state.currentFileType = "remote-url";
+  state.isConvertedBlob = false;
+  state.isRemoteUrl = true;
+  state.currentMediaUrl = url;
+  state.trimStart = 0;
+  state.trimEnd = 0;
+  dropOverlay.hidden = true;
+  convertPanel.hidden = true;
+  dropDetail.hidden = true;
+
+  if (isImageUrl(url)) {
+    state.sourceType = "image";
+    state.mediaReady = false;
+    sourceVideo.pause();
+    sourceVideo.removeAttribute("src");
+    sourceImage.crossOrigin = "anonymous";
+    sourceImage.onload = () => {
+      state.mediaW = sourceImage.naturalWidth || 800;
+      state.mediaH = sourceImage.naturalHeight || 800;
+      state.mediaReady = true;
+      computeLayout();
+      sampleFrame();
+      buildIntroParticles();
+      timeLabel.textContent = "IMAGE";
+      seekBar.value = "0";
+      playPauseBtn.textContent = "❚❚";
+      updateTrimUI();
+      showToast("Loaded online image!");
+    };
+    sourceImage.onerror = () => {
+      dropTitle.textContent = "Could not load online image";
+      dropDesc.textContent =
+        "The image host may block cross-origin access (CORS) or the URL may be invalid. Download and drop the image here instead.";
+      dropDetail.textContent = url;
+      dropDetail.hidden = false;
+      convertPanel.hidden = true;
+      dropOverlay.hidden = false;
+    };
+    sourceImage.src = url;
+  } else {
+    state.sourceType = "video";
+    state.mediaReady = false;
+    sourceVideo.pause();
+    sourceVideo.srcObject = null;
+    sourceVideo.crossOrigin = "anonymous";
+    sourceVideo.loop = document.getElementById("loopToggle").checked;
+    sourceVideo.playbackRate = parseFloat(document.getElementById("speedSlider").value);
+    sourceVideo.src = url;
+    sourceVideo
+      .play()
+      .then(() => {
+        playPauseBtn.textContent = "❚❚";
+      })
+      .catch((err) => {
+        if (err && err.name === "AbortError") return;
+        playPauseBtn.textContent = "▶";
+        showToast("Click Play (▶) to start video.");
+      });
+    showToast("Loading online video…");
+  }
+}
+
 function startDemo() {
   stopWebcam();
   sourceVideo.pause();
@@ -809,6 +915,10 @@ function loadFile(file) {
   state.currentFileName = file.name || "file";
   state.currentFileType = file.type || "";
   state.isConvertedBlob = false;
+  state.isRemoteUrl = false;
+  state.currentMediaUrl = "";
+  sourceVideo.removeAttribute("crossorigin");
+  sourceImage.removeAttribute("crossorigin");
   setSourceActiveBtn("srcUploadBtn");
   dropOverlay.hidden = true;
   convertPanel.hidden = true;
@@ -963,9 +1073,25 @@ const MEDIA_ERROR_NAMES = {
 sourceVideo.addEventListener("error", () => {
   if (state.sourceType !== "video") return;
   const err = sourceVideo.error;
-  if (!err || sourceVideo.getAttribute("src") !== state.objectUrl) return;
+  const activeSrc = sourceVideo.getAttribute("src") || "";
+  if (!err) return;
+  if (!state.isRemoteUrl && activeSrc !== state.objectUrl) return;
+  if (state.isRemoteUrl && activeSrc !== state.currentMediaUrl) return;
+
   const codeLabel = MEDIA_ERROR_NAMES[err.code] || `CODE_${err.code}`;
   const detail = err.message ? ` (${err.message})` : "";
+
+  if (state.isRemoteUrl) {
+    dropTitle.textContent = "Could not play online link";
+    dropDesc.textContent =
+      "Make sure it's a direct .mp4 / .webm link whose server allows CORS (YouTube/Instagram links won't work directly). Or download the clip and drop it here.";
+    dropDetail.textContent = `${state.currentMediaUrl} — ${codeLabel}${detail}`;
+    dropDetail.hidden = false;
+    convertPanel.hidden = true;
+    dropOverlay.hidden = false;
+    statsPill.textContent = `URL error (${codeLabel})`;
+    return;
+  }
 
   dropTitle.textContent = "Browser can't decode this format directly";
   dropDesc.textContent =
@@ -1094,6 +1220,13 @@ convertNowBtn.addEventListener("click", () => {
 // Wire Controls
 document.getElementById("srcDemoBtn").addEventListener("click", startDemo);
 document.getElementById("overlayDemoBtn").addEventListener("click", startDemo);
+urlLoadBtn.addEventListener("click", () => loadRemoteUrl(urlInput.value));
+urlInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    loadRemoteUrl(urlInput.value);
+  }
+});
 document.getElementById("srcUploadBtn").addEventListener("click", () =>
   document.getElementById("fileInput").click()
 );
@@ -1490,7 +1623,7 @@ recordClipBtn.addEventListener("click", () => startRecording(true));
 
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" && e.target.type === "text") return;
+  if (e.target.tagName === "INPUT" && ["text", "url", "search"].includes(e.target.type)) return;
   if (e.target.tagName === "SELECT") return;
 
   if (e.code === "Space") {
@@ -1523,5 +1656,11 @@ window.addEventListener("resize", computeLayout);
 // Boot
 rebuildRamp();
 computeLayout();
-startDemo();
+const initialUrlParam = new URLSearchParams(window.location.search).get("url");
+if (initialUrlParam) {
+  urlInput.value = initialUrlParam;
+  loadRemoteUrl(initialUrlParam);
+} else {
+  startDemo();
+}
 requestAnimationFrame(tick);

@@ -549,6 +549,17 @@ body {
   gap: 6px;
 }
 
+.url-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.url-row .text-input {
+  min-width: 0;
+  padding: 6px 8px;
+}
+
 .btn {
   appearance: none;
   border: 1px solid var(--border);
