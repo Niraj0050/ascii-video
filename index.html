@@ -49,11 +49,32 @@
               <p id="dropDesc">
                 Runs 100% locally in your browser — your files are never uploaded.
               </p>
+
+              <!-- Built-in Browser Converter (shown automatically if codec isn't supported) -->
+              <div class="convert-panel" id="convertPanel" hidden>
+                <div class="convert-times">
+                  <label>
+                    <span>Start</span>
+                    <input type="text" id="convertStartInput" class="text-input trim-input" value="0:00" placeholder="0:00" />
+                  </label>
+                  <label>
+                    <span>End</span>
+                    <input type="text" id="convertEndInput" class="text-input trim-input" value="0:15" placeholder="0:15" />
+                  </label>
+                </div>
+                <button class="btn primary convert-btn" id="convertNowBtn">⚡ Convert Clip &amp; Play</button>
+                <div class="convert-progress-wrap" id="convertProgressWrap" hidden>
+                  <div class="convert-progress-bar" id="convertProgressBar"></div>
+                </div>
+                <p class="convert-status" id="convertStatus"></p>
+              </div>
+
               <div class="drop-buttons">
                 <button class="btn primary" id="overlayUploadBtn">Choose Video / Image</button>
                 <button class="btn" id="overlayWebcamBtn">Use Webcam</button>
                 <button class="btn" id="overlayDemoBtn">Live Demo</button>
               </div>
+              <p class="drop-detail" id="dropDetail" hidden></p>
             </div>
           </div>
 

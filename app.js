@@ -34,6 +34,14 @@ const sourceImage = document.getElementById("sourceImage");
 const dropOverlay = document.getElementById("dropOverlay");
 const dropTitle = document.getElementById("dropTitle");
 const dropDesc = document.getElementById("dropDesc");
+const dropDetail = document.getElementById("dropDetail");
+const convertPanel = document.getElementById("convertPanel");
+const convertStartInput = document.getElementById("convertStartInput");
+const convertEndInput = document.getElementById("convertEndInput");
+const convertNowBtn = document.getElementById("convertNowBtn");
+const convertProgressWrap = document.getElementById("convertProgressWrap");
+const convertProgressBar = document.getElementById("convertProgressBar");
+const convertStatus = document.getElementById("convertStatus");
 
 const inspector = document.getElementById("inspector");
 const inspectorChar = document.getElementById("inspectorChar");
@@ -92,8 +100,10 @@ const state = {
   demoPaused: false,
   webcamStream: null,
   objectUrl: null,
+  currentFile: null,
   currentFileName: "",
   currentFileType: "",
+  isConvertedBlob: false,
   // Video time period (trim) state in seconds
   trimStart: 0,
   trimEnd: 0,
@@ -795,10 +805,16 @@ function loadFile(file) {
   const prevUrl = state.objectUrl;
   state.introParticles = null;
   state.idxFrame = null;
+  state.currentFile = file;
   state.currentFileName = file.name || "file";
   state.currentFileType = file.type || "";
+  state.isConvertedBlob = false;
   setSourceActiveBtn("srcUploadBtn");
   dropOverlay.hidden = true;
+  convertPanel.hidden = true;
+  dropDetail.hidden = true;
+  convertProgressWrap.hidden = true;
+  convertStatus.textContent = "";
 
   if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) {
     state.objectUrl = URL.createObjectURL(file);
@@ -950,12 +966,129 @@ sourceVideo.addEventListener("error", () => {
   if (!err || sourceVideo.getAttribute("src") !== state.objectUrl) return;
   const codeLabel = MEDIA_ERROR_NAMES[err.code] || `CODE_${err.code}`;
   const detail = err.message ? ` (${err.message})` : "";
-  dropTitle.textContent = "Could not play this video";
+
+  dropTitle.textContent = "Browser can't decode this format directly";
   dropDesc.textContent =
-    `${state.currentFileName} [${state.currentFileType || "unknown"}] — ${codeLabel}${detail}. ` +
-    "Try an H.264 MP4 or WebM video (Chrome/Edge often cannot decode HEVC/H.265, mp4v, or MKV), or click Live Demo.";
+    "No problem! Convert a clip right here in your browser (100% local, nothing uploaded). Shorter clips (10–30s) convert super fast.";
+  dropDetail.textContent = `${state.currentFileName} [${state.currentFileType || "unknown"}] — ${codeLabel}${detail}`;
+  dropDetail.hidden = false;
+
+  if (state.currentFile && !state.isConvertedBlob) {
+    convertPanel.hidden = false;
+    convertNowBtn.disabled = false;
+    convertNowBtn.textContent = "⚡ Convert Clip & Play";
+    convertProgressWrap.hidden = true;
+    convertStatus.textContent = "";
+  } else {
+    convertPanel.hidden = true;
+  }
+
   dropOverlay.hidden = false;
-  statsPill.textContent = `Video error (${codeLabel})`;
+  statsPill.textContent = `Needs convert (${codeLabel})`;
+});
+
+// In-browser FFmpeg.wasm converter (handles MKV, HEVC/H.265, mp4v, broken anime MP4s)
+let ffmpegWorker = null;
+let ffmpegConverting = false;
+
+function getFFmpegWorker() {
+  if (!ffmpegWorker) {
+    ffmpegWorker = new Worker("ffmpeg-worker.js");
+  }
+  return ffmpegWorker;
+}
+
+convertNowBtn.addEventListener("click", () => {
+  if (ffmpegConverting || !state.currentFile) return;
+
+  const startSec = parseTime(convertStartInput.value);
+  const endSec = parseTime(convertEndInput.value);
+  const validStart = Number.isFinite(startSec) && startSec >= 0 ? startSec : 0;
+  const validEnd = Number.isFinite(endSec) && endSec > validStart ? endSec : validStart + 15;
+  const durationSec = validEnd - validStart;
+
+  convertStartInput.value = formatTime(validStart);
+  convertEndInput.value = formatTime(validEnd);
+
+  ffmpegConverting = true;
+  convertNowBtn.disabled = true;
+  convertNowBtn.textContent = "Converting…";
+  convertProgressWrap.hidden = false;
+  convertProgressBar.style.width = "4%";
+  convertStatus.textContent = "Starting local converter…";
+
+  const worker = getFFmpegWorker();
+  const jobId = Date.now();
+
+  worker.onmessage = (e) => {
+    const msg = e.data || {};
+    if (msg.type === "status") {
+      convertStatus.textContent = msg.text;
+    } else if (msg.type === "download-progress") {
+      const pct = Math.round(msg.ratio * 100);
+      convertProgressBar.style.width = `${Math.max(4, pct)}%`;
+      const mb = (msg.received / (1024 * 1024)).toFixed(1);
+      const totMb = (msg.total / (1024 * 1024)).toFixed(1);
+      convertStatus.textContent = `Downloading converter (1st time only)… ${pct}% (${mb}/${totMb} MB)`;
+    } else if (msg.type === "progress" && msg.id === jobId) {
+      const pct = Math.round(msg.ratio * 100);
+      convertProgressBar.style.width = `${Math.max(5, pct)}%`;
+      convertStatus.textContent = `Converting ${formatTime(validStart)} → ${formatTime(validEnd)}… ${pct}%`;
+    } else if (msg.type === "done" && msg.id === jobId) {
+      ffmpegConverting = false;
+      convertProgressBar.style.width = "100%";
+      convertStatus.textContent = "Done! Starting ASCII playback…";
+
+      const prevUrl = state.objectUrl;
+      const convertedBlob = new Blob([msg.buffer], { type: "video/mp4" });
+      const newUrl = URL.createObjectURL(convertedBlob);
+      state.objectUrl = newUrl;
+      state.isConvertedBlob = true;
+      state.sourceType = "video";
+      state.mediaReady = false;
+      state.introParticles = null;
+      state.idxFrame = null;
+      state.trimStart = 0;
+      state.trimEnd = 0;
+
+      sourceVideo.pause();
+      sourceVideo.srcObject = null;
+      sourceVideo.loop = document.getElementById("loopToggle").checked;
+      sourceVideo.playbackRate = parseFloat(document.getElementById("speedSlider").value);
+      sourceVideo.src = newUrl;
+      if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 500);
+
+      dropOverlay.hidden = true;
+      convertPanel.hidden = true;
+      dropDetail.hidden = true;
+
+      sourceVideo.play().catch(() => {
+        playPauseBtn.textContent = "▶";
+      });
+      showToast(`Converted ${formatTime(validStart)} → ${formatTime(validEnd)}!`);
+    } else if (msg.type === "error" && msg.id === jobId) {
+      ffmpegConverting = false;
+      convertNowBtn.disabled = false;
+      convertNowBtn.textContent = "⚡ Retry Convert Clip";
+      convertProgressBar.style.width = "0%";
+      convertStatus.textContent = `Convert failed: ${msg.message}`;
+    }
+  };
+
+  worker.onerror = (err) => {
+    ffmpegConverting = false;
+    convertNowBtn.disabled = false;
+    convertNowBtn.textContent = "⚡ Retry Convert Clip";
+    convertStatus.textContent = `Worker error: ${err.message || "Could not start FFmpeg worker"}`;
+  };
+
+  worker.postMessage({
+    id: jobId,
+    type: "convert",
+    file: state.currentFile,
+    startSec: validStart,
+    durationSec,
+  });
 });
 
 // Wire Controls

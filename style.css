@@ -252,6 +252,77 @@ body {
   display: flex;
   gap: 10px;
   justify-content: center;
+  flex-wrap: wrap;
+}
+
+.drop-detail {
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  word-break: break-word;
+  opacity: 0.78;
+}
+
+.convert-panel {
+  margin-bottom: 16px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.convert-panel[hidden] {
+  display: none;
+}
+
+.convert-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.convert-times label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.convert-btn {
+  width: 100%;
+  padding: 8px 12px;
+}
+
+.convert-progress-wrap {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.convert-progress-wrap[hidden] {
+  display: none;
+}
+
+.convert-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.15s ease;
+}
+
+.convert-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  min-height: 14px;
 }
 
 /* Hover Character Inspector */
