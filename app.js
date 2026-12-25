@@ -102,6 +102,8 @@ const state = {
   mediaH: 360,
   demoTime: 0,
   demoPaused: false,
+  gazeX: 0,
+  gazeY: 0,
   webcamStream: null,
   objectUrl: null,
   currentFile: null,
@@ -756,6 +758,9 @@ function cycleEyeStyle() {
     /* ignore */
   }
   const style = EYE_STYLES[state.eyeStyleIdx];
+  state.demoTime = 0;
+  state.gazeX = 0;
+  state.gazeY = 0;
   if (state.sourceType !== "demo") {
     startDemo(false);
   } else {
@@ -797,13 +802,9 @@ function drawDemoScene(t) {
   }
   openAmt = Math.max(0.06, openAmt);
 
-  // Gaze gently drifts around (or follows cursor)
-  let gazeX = Math.sin(t * 0.9) * 18;
-  let gazeY = Math.cos(t * 0.65) * 9;
-  if (state.hoverX >= 0 && state.hoverY >= 0 && state.baseW > 0 && state.baseH > 0) {
-    gazeX = (state.hoverX / state.baseW - 0.5) * 40;
-    gazeY = (state.hoverY / state.baseH - 0.5) * 18;
-  }
+  // Use smoothly interpolated gaze so eyes never jump on intro end or cursor entry
+  const gazeX = state.gazeX;
+  const gazeY = state.gazeY;
 
   const eyeCenters = [w * 0.32, w * 0.68];
   const eyeY = h * 0.5;
@@ -1127,16 +1128,29 @@ function tick(now) {
   }
 
   if (state.mediaReady) {
-    if (state.sourceType === "demo" && !state.demoPaused) {
-      state.demoTime += dt * parseFloat(document.getElementById("speedSlider").value);
-    }
+    const inIntro = state.introElapsed < INTRO_DURATION;
 
-    if (state.introElapsed < INTRO_DURATION) {
+    if (inIntro) {
       if (!state.idxFrame) sampleFrame();
       if (!state.introParticles && state.idxFrame) buildIntroParticles();
       state.introElapsed += dt;
-    } else if (state.sourceType !== "image") {
-      sampleFrame();
+    } else {
+      // Only advance demo animation & gaze AFTER scatter intro finishes — zero jump!
+      if (state.sourceType === "demo" && !state.demoPaused) {
+        state.demoTime += dt * parseFloat(document.getElementById("speedSlider").value);
+        let targetGX = Math.sin(state.demoTime * 0.9) * 18;
+        let targetGY = Math.sin(state.demoTime * 0.65) * 9;
+        if (state.hoverX >= 0 && state.hoverY >= 0 && state.baseW > 0 && state.baseH > 0) {
+          targetGX = (state.hoverX / state.baseW - 0.5) * 40;
+          targetGY = (state.hoverY / state.baseH - 0.5) * 18;
+        }
+        const lerp = Math.min(1, dt * 6);
+        state.gazeX += (targetGX - state.gazeX) * lerp;
+        state.gazeY += (targetGY - state.gazeY) * lerp;
+      }
+      if (state.sourceType !== "image") {
+        sampleFrame();
+      }
     }
     renderFrame();
 
@@ -1368,6 +1382,9 @@ function startDemo(randomize = false) {
   state.mediaW = demoCanvas.width;
   state.mediaH = demoCanvas.height;
   state.mediaReady = true;
+  state.demoTime = 0;
+  state.gazeX = 0;
+  state.gazeY = 0;
   state.demoPaused = false;
   state.introParticles = null;
   state.idxFrame = null;
