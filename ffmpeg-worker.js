@@ -112,17 +112,17 @@ self.onmessage = async (e) => {
     mounted = true;
 
     const inputPath = `${inputDir}/${file.name}`;
-    const args = ["-y"];
+    const basePrefix = ["-y"];
     if (Number.isFinite(startSec) && startSec > 0) {
-      args.push("-ss", String(startSec));
+      basePrefix.push("-ss", String(startSec));
     }
     if (Number.isFinite(durationSec) && durationSec > 0) {
-      args.push("-t", String(durationSec));
+      basePrefix.push("-t", String(durationSec));
     }
-    args.push(
+
+    const commonVideoArgs = [
       "-i",
       inputPath,
-      "-an",
       "-vf",
       "scale=640:-2",
       "-c:v",
@@ -133,13 +133,37 @@ self.onmessage = async (e) => {
       "26",
       "-pix_fmt",
       "yuv420p",
+    ];
+
+    // Keep original audio as AAC; if audio stream fails/missing, automatically retry video-only
+    self.postMessage({ type: "status", text: "Converting clip (with audio) to H.264…" });
+    let ret = core.exec(
+      ...basePrefix,
+      ...commonVideoArgs,
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
       "-movflags",
       "+faststart",
       outputPath
     );
-
-    self.postMessage({ type: "status", text: "Converting clip to browser-ready H.264…" });
-    const ret = core.exec(...args);
+    if (ret !== 0) {
+      try {
+        core.FS.unlink(outputPath);
+      } catch {
+        /* ignore */
+      }
+      self.postMessage({ type: "status", text: "Retrying clip conversion (video only)…" });
+      ret = core.exec(
+        ...basePrefix,
+        ...commonVideoArgs,
+        "-an",
+        "-movflags",
+        "+faststart",
+        outputPath
+      );
+    }
     if (ret !== 0) {
       const tail = logs.slice(-4).join(" | ");
       throw new Error(`FFmpeg exited with code ${ret}${tail ? `: ${tail}` : ""}`);

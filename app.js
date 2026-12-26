@@ -55,6 +55,9 @@ const inspectorLum = document.getElementById("inspectorLum");
 const statsPill = document.getElementById("statsPill");
 const fpsPill = document.getElementById("fpsPill");
 const playPauseBtn = document.getElementById("playPauseBtn");
+const muteBtn = document.getElementById("muteBtn");
+const volumeSlider = document.getElementById("volumeSlider");
+const volumeVal = document.getElementById("volumeVal");
 const seekBar = document.getElementById("seekBar");
 const timeLabel = document.getElementById("timeLabel");
 const zoomSlider = document.getElementById("zoomSlider");
@@ -2146,7 +2149,44 @@ document.getElementById("downloadPngBtn").addEventListener("click", () => {
   showToast("Saved ascii-frame.png.");
 });
 
-// Record live ASCII canvas as a downloadable .webm video (for live wallpapers)
+// Audio controls (Mute / Unmute / Volume)
+sourceVideo.volume = parseInt(volumeSlider.value, 10) / 100;
+
+function updateMuteUI() {
+  const isMuted = sourceVideo.muted || sourceVideo.volume === 0;
+  muteBtn.textContent = isMuted ? "🔇" : sourceVideo.volume < 0.5 ? "🔉" : "🔊";
+  muteBtn.classList.toggle("active", !isMuted);
+}
+
+function toggleMute() {
+  if (sourceVideo.muted || sourceVideo.volume === 0) {
+    sourceVideo.muted = false;
+    if (sourceVideo.volume === 0) {
+      sourceVideo.volume = 0.8;
+      volumeSlider.value = "80";
+      volumeVal.textContent = "80%";
+    }
+    showToast("Audio ON");
+  } else {
+    sourceVideo.muted = true;
+    showToast("Audio muted");
+  }
+  updateMuteUI();
+}
+
+muteBtn.addEventListener("click", toggleMute);
+
+volumeSlider.addEventListener("input", () => {
+  const v = parseInt(volumeSlider.value, 10);
+  sourceVideo.volume = v / 100;
+  sourceVideo.muted = v === 0;
+  volumeVal.textContent = `${v}%`;
+  updateMuteUI();
+});
+
+updateMuteUI();
+
+// Record live ASCII canvas (+ video audio track when unmuted!) as a downloadable .webm
 let mediaRecorder = null;
 let recordedChunks = [];
 const recordVideoBtn = document.getElementById("recordVideoBtn");
@@ -2176,8 +2216,27 @@ function startRecording(autoStopAtTrimEnd = false) {
       sourceVideo.play().catch(() => {});
       state.recordingClip = true;
     }
-    const stream = canvas.captureStream(30);
-    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+    const canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks()];
+
+    // Mix in original video audio when available & not muted
+    if (state.sourceType === "video" && !sourceVideo.muted) {
+      try {
+        const capFn = sourceVideo.captureStream || sourceVideo.mozCaptureStream;
+        if (capFn) {
+          const vStream = capFn.call(sourceVideo);
+          const audioTracks = vStream.getAudioTracks();
+          if (audioTracks.length) tracks.push(audioTracks[0]);
+        }
+      } catch {
+        /* ignore if audio track cannot be captured (e.g. CORS) */
+      }
+    }
+
+    const stream = new MediaStream(tracks);
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+      ? "video/webm;codecs=vp9,opus"
+      : MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
       ? "video/webm;codecs=vp9"
       : "video/webm";
     recordedChunks = [];
@@ -2230,6 +2289,8 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key.toLowerCase() === "g") {
     state.showGrid = !state.showGrid;
     gridToggleBtn.classList.toggle("active", state.showGrid);
+  } else if (e.key.toLowerCase() === "m") {
+    toggleMute();
   } else if (e.key.toLowerCase() === "e") {
     cycleEyeStyle();
   } else if (e.key.toLowerCase() === "r") {
