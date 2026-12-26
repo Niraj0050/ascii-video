@@ -968,6 +968,18 @@ function ensureGlyphBitmaps(fontPx) {
   state.glyphBitmapKey = key;
 }
 
+function getCellFillStyle(r, g, b, lum, isRGB, baseColor) {
+  if (isRGB) {
+    const boost = state.shading ? 0.25 + (lum / 255) * 0.85 : 1;
+    const rr = Math.min(255, Math.round(r * boost));
+    const gg = Math.min(255, Math.round(g * boost));
+    const bb = Math.min(255, Math.round(b * boost));
+    return `rgb(${rr},${gg},${bb})`;
+  }
+  const alpha = state.shading ? Math.max(0.18, lum / 255) : 1;
+  return `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${alpha.toFixed(2)})`;
+}
+
 function renderFrame() {
   const { dpr, baseW, baseH, cols, rows, zoom, camX, camY, sortedChars } = state;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -981,12 +993,12 @@ function renderFrame() {
   const isRGB = state.colorMode === "rgb";
   const baseColor = THEMES[state.colorMode] || THEMES.mono;
 
-  // Intro scatter-to-image animation
+  // Intro scatter-to-image animation (exact same color & font sizing as live playback)
   if (state.introElapsed < INTRO_DURATION && state.introParticles) {
     const t = Math.min(state.introElapsed / INTRO_DURATION, 1);
     const ease = 1 - Math.pow(1 - t, 3);
-    const fontPx = Math.max(4, state.cellH * 1.08);
-    ctx.font = `${fontPx}px ${FONT_FAMILY}`;
+    const fontPx = Math.max(3, state.cellH * 1.04);
+    ctx.font = `${fontPx.toFixed(2)}px ${FONT_FAMILY}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
@@ -996,12 +1008,7 @@ function renderFrame() {
       const x = p.sx + (p.tx - p.sx) * ease;
       const y = p.sy + (p.ty - p.sy) * ease;
       if (x < -10 || x > baseW + 10 || y < -10 || y > baseH + 10) continue;
-      if (isRGB) {
-        ctx.fillStyle = `rgb(${p.cr},${p.cg},${p.cb})`;
-      } else {
-        const alpha = state.shading ? Math.max(0.18, p.lum / 255) : 1;
-        ctx.fillStyle = `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${alpha.toFixed(2)})`;
-      }
+      ctx.fillStyle = getCellFillStyle(p.cr, p.cg, p.cb, p.lum, isRGB, baseColor);
       ctx.fillText(sortedChars[p.idx], x, y);
     }
     return;
@@ -1053,16 +1060,14 @@ function renderFrame() {
         const idx = state.idxFrame[i];
         if (idx === 0) continue;
         const cx = (c - left + 0.5) * cellWz;
-        if (isRGB) {
-          const boost = state.shading ? 0.25 + (state.lumFrame[i] / 255) * 0.85 : 1;
-          const rr = Math.min(255, Math.round(state.rgbFrame[i * 3] * boost));
-          const gg = Math.min(255, Math.round(state.rgbFrame[i * 3 + 1] * boost));
-          const bb = Math.min(255, Math.round(state.rgbFrame[i * 3 + 2] * boost));
-          ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
-        } else {
-          const alpha = state.shading ? Math.max(0.18, state.lumFrame[i] / 255) : 1;
-          ctx.fillStyle = `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${alpha.toFixed(2)})`;
-        }
+        ctx.fillStyle = getCellFillStyle(
+          state.rgbFrame[i * 3],
+          state.rgbFrame[i * 3 + 1],
+          state.rgbFrame[i * 3 + 2],
+          state.lumFrame[i],
+          isRGB,
+          baseColor
+        );
         ctx.fillText(sortedChars[idx], cx, cy);
       }
     }
