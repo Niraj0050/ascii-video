@@ -260,8 +260,10 @@ function resetTrimToFull() {
 
 function computeLayout() {
   const wrapRect = canvasWrap.getBoundingClientRect();
-  const maxW = Math.max(200, wrapRect.width - 12);
-  const maxH = Math.max(200, wrapRect.height - 12);
+  if (wrapRect.width < 20 || wrapRect.height < 20) return;
+  const pad = window.innerWidth <= 540 ? 6 : 12;
+  const maxW = Math.max(40, wrapRect.width - pad);
+  const maxH = Math.max(40, wrapRect.height - pad);
   const mediaRatio = state.mediaW / state.mediaH;
 
   let drawH = maxH;
@@ -271,8 +273,10 @@ function computeLayout() {
     drawH = drawW / mediaRatio;
   }
 
-  state.baseW = Math.max(120, Math.floor(drawW));
-  state.baseH = Math.max(120, Math.floor(drawH));
+  const prevBaseW = state.baseW || drawW;
+  const prevBaseH = state.baseH || drawH;
+  state.baseW = Math.max(40, Math.floor(drawW));
+  state.baseH = Math.max(40, Math.floor(drawH));
 
   const oldRows = state.rows;
   state.rows = Math.max(
@@ -281,6 +285,19 @@ function computeLayout() {
   );
   state.cellW = state.baseW / state.cols;
   state.cellH = state.baseH / state.rows;
+
+  // Rescale active intro particles smoothly if display/window resizes mid-intro
+  if (state.introParticles && prevBaseW > 0 && prevBaseH > 0 && (prevBaseW !== state.baseW || prevBaseH !== state.baseH)) {
+    const sx = state.baseW / prevBaseW;
+    const sy = state.baseH / prevBaseH;
+    for (let i = 0; i < state.introParticles.length; i++) {
+      const p = state.introParticles[i];
+      p.sx *= sx;
+      p.sy *= sy;
+      p.tx *= sx;
+      p.ty *= sy;
+    }
+  }
 
   state.dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.style.width = `${state.baseW}px`;
@@ -1818,6 +1835,72 @@ canvas.addEventListener("mouseleave", () => {
   inspector.hidden = true;
 });
 
+// Touch pinch-to-zoom & 1-finger pan for phones / tablets
+let touchMode = null;
+let touchLastDist = 0;
+let touchLastX = 0;
+let touchLastY = 0;
+
+canvas.addEventListener(
+  "touchstart",
+  (e) => {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      touchMode = "pinch";
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      touchLastDist = Math.hypot(dx, dy);
+    } else if (e.touches.length === 1 && state.zoom > 1.02) {
+      touchMode = "pan";
+      touchLastX = e.touches[0].clientX;
+      touchLastY = e.touches[0].clientY;
+    } else if (e.touches.length === 1) {
+      const rect = canvas.getBoundingClientRect();
+      state.hoverX = e.touches[0].clientX - rect.left;
+      state.hoverY = e.touches[0].clientY - rect.top;
+    }
+  },
+  { passive: false }
+);
+
+canvas.addEventListener(
+  "touchmove",
+  (e) => {
+    if (touchMode === "pinch" && e.touches.length === 2) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (touchLastDist > 0) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        const my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+        applyZoom(state.zoom * (dist / touchLastDist), mx, my);
+      }
+      touchLastDist = dist;
+    } else if (touchMode === "pan" && e.touches.length === 1) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - touchLastX;
+      const dy = e.touches[0].clientY - touchLastY;
+      touchLastX = e.touches[0].clientX;
+      touchLastY = e.touches[0].clientY;
+      state.camX -= dx / (state.cellW * state.zoom);
+      state.camY -= dy / (state.cellH * state.zoom);
+      clampCamera();
+    } else if (e.touches.length === 1) {
+      const rect = canvas.getBoundingClientRect();
+      state.hoverX = e.touches[0].clientX - rect.left;
+      state.hoverY = e.touches[0].clientY - rect.top;
+    }
+  },
+  { passive: false }
+);
+
+canvas.addEventListener("touchend", () => {
+  touchMode = null;
+  touchLastDist = 0;
+});
+
 zoomSlider.addEventListener("input", () => applyZoom(parseFloat(zoomSlider.value)));
 document.getElementById("zoomInBtn").addEventListener("click", () => applyZoom(state.zoom * 1.3));
 document.getElementById("zoomOutBtn").addEventListener("click", () => applyZoom(state.zoom / 1.3));
@@ -2162,7 +2245,21 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// Auto-collapse controls drawer on narrow/mobile screens so ASCII art fills the view
+if (window.innerWidth <= 900) {
+  sidebar.classList.add("collapsed");
+  panelToggleBtn.classList.remove("active");
+}
+
+// Observe real container size changes (sidebar toggle, mobile rotation, split-screen)
+if (typeof ResizeObserver !== "undefined") {
+  const ro = new ResizeObserver(() => {
+    computeLayout();
+  });
+  ro.observe(canvasWrap);
+}
 window.addEventListener("resize", computeLayout);
+window.addEventListener("orientationchange", () => setTimeout(computeLayout, 120));
 
 async function detectLocalBackend() {
   if (!/^https?:$/i.test(window.location.protocol)) return;

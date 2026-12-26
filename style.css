@@ -50,27 +50,32 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
+  width: 100%;
   background: radial-gradient(circle at 35% 40%, #10151c 0%, #050709 68%);
 }
 
 /* Topbar */
 .topbar {
-  height: 54px;
-  padding: 0 18px;
+  min-height: 54px;
+  padding: 6px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   border-bottom: 1px solid var(--border);
-  background: rgba(8, 11, 15, 0.85);
+  background: rgba(8, 11, 15, 0.88);
   backdrop-filter: blur(12px);
   flex-shrink: 0;
-  z-index: 10;
+  z-index: 20;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .brand-glyph {
@@ -105,7 +110,15 @@ body {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.topbar-actions::-webkit-scrollbar {
+  display: none;
 }
 
 .pill {
@@ -222,9 +235,11 @@ body {
 }
 
 .drop-card {
-  max-width: 380px;
+  width: min(390px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   text-align: center;
-  padding: 28px 26px;
+  padding: 24px 20px;
   border-radius: 16px;
   border: 1px solid var(--border-strong);
   background: var(--surface-solid);
@@ -746,23 +761,134 @@ body.theater .stage {
   padding: 10px;
 }
 
-@media (max-width: 860px) {
+/* Wide / 1440p / 4K monitors */
+@media (min-width: 1600px) {
+  .sidebar {
+    width: 320px;
+  }
+  .bottom-bar {
+    max-width: 1120px;
+  }
+}
+
+/* Medium laptops / split-screen windows */
+@media (max-width: 1120px) {
+  .subtitle,
+  #statsPill {
+    display: none;
+  }
+  .sidebar {
+    width: 268px;
+  }
+}
+
+/* Short displays (e.g. 1280x600 / half-screen height) */
+@media (max-height: 680px) {
+  .topbar {
+    min-height: 46px;
+    padding: 4px 12px;
+  }
+  .stage {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .bottom-bar {
+    padding: 6px 10px;
+  }
+}
+
+/* Tablets & Mobile — sidebar becomes a clean overlay drawer so the art fills the screen */
+@media (max-width: 900px) {
   .workspace {
     flex-direction: column;
   }
-  .sidebar {
+  .stage {
     width: 100%;
-    max-height: 44vh;
+    padding: 8px 10px 10px;
+    gap: 8px;
+  }
+  .sidebar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: 100%;
+    max-height: 58dvh;
     border-left: none;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--border-strong);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.7);
+    z-index: 15;
+    padding: 14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
   }
   .bottom-bar {
     flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .bar-group {
+    flex: 1 1 100%;
+  }
+  .zoom-group {
+    justify-content: space-between;
+  }
+  #zoomSlider {
+    flex: 1;
+    width: auto;
+    min-width: 72px;
   }
   .bar-divider {
     display: none;
   }
   .pill {
     display: none;
+  }
+  .fps-pill {
+    display: inline-block;
+    min-width: 52px;
+    padding: 4px 7px;
+  }
+}
+
+/* Phones */
+@media (max-width: 540px) {
+  .topbar {
+    min-height: 48px;
+    padding: 5px 10px;
+    gap: 6px;
+  }
+  .brand-glyph {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+  }
+  .brand h1 {
+    font-size: 13px;
+  }
+  .fps-pill {
+    display: none;
+  }
+  .btn.icon-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .inspector {
+    left: 8px;
+    top: 8px;
+    padding: 5px 8px;
+    gap: 7px;
+    font-size: 10px;
+  }
+  .inspector-char {
+    width: 30px;
+    height: 30px;
+    font-size: 18px;
+  }
+  .time-label {
+    font-size: 10px;
+  }
+  .convert-times {
+    grid-template-columns: 1fr;
   }
 }
